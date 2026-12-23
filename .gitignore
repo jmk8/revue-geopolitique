@@ -1,0 +1,8 @@
+# Environnement Python
+.venv/
+__pycache__/
+*.pyc
+
+# Données générées et journaux
+data/
+logs/

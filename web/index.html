@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Revue géopolitique</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-row">
+    <div>
+      <h1>Revue géopolitique</h1>
+      <p class="meta" id="meta">Chargement…</p>
+    </div>
+    <div class="actions">
+      <input type="search" id="search" placeholder="Rechercher…" aria-label="Rechercher">
+      <button id="refresh" type="button"><span class="spin" aria-hidden="true"></span><span class="label">Actualiser</span></button>
+    </div>
+  </div>
+  <nav class="filters" aria-label="Filtres">
+    <div class="row"><span class="row-label">Régions</span><div id="regions" class="chips"></div></div>
+    <div class="row" id="countries-row" hidden><span class="row-label">Pays</span><div id="countries" class="chips small"></div></div>
+    <div class="row"><span class="row-label">Thèmes</span><div id="themes" class="chips"></div></div>
+  </nav>
+</header>
+<main>
+  <div id="status" class="status" hidden></div>
+  <div id="grid" class="grid"></div>
+  <p id="empty" class="empty" hidden>Aucun article ne correspond à ces filtres.</p>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
