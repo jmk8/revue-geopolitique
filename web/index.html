@@ -15,6 +15,7 @@
       <p class="meta" id="meta">Chargement…</p>
     </div>
     <div class="actions">
+      <div class="seg" id="view" role="group" aria-label="Vue"></div>
       <input type="search" id="search" placeholder="Rechercher…" aria-label="Rechercher">
       <button id="refresh" type="button"><span class="spin" aria-hidden="true"></span><span class="label">Actualiser</span></button>
     </div>
@@ -23,10 +24,28 @@
     <div class="row"><span class="row-label">Régions</span><div id="regions" class="chips"></div></div>
     <div class="row" id="countries-row" hidden><span class="row-label">Pays</span><div id="countries" class="chips small"></div></div>
     <div class="row"><span class="row-label">Thèmes</span><div id="themes" class="chips"></div></div>
+    <div class="row"><span class="row-label">Affichage</span>
+      <div class="chips opts">
+        <div class="seg" id="window" role="group" aria-label="Période"></div>
+        <div class="seg" id="sort" role="group" aria-label="Tri"></div>
+        <div class="seg" id="types" role="group" aria-label="Type de source"></div>
+        <button type="button" class="chip" id="unread"></button>
+        <button type="button" class="chip" id="offtopic"></button>
+        <button type="button" class="chip ghost" id="mark-all">Tout marquer comme lu</button>
+      </div>
+    </div>
   </nav>
 </header>
 <main>
   <div id="status" class="status" hidden></div>
+  <section id="map-view" hidden>
+    <div class="map-wrap">
+      <svg id="map" role="img" aria-label="Carte du nombre d'articles par pays"></svg>
+      <div id="map-tip" class="map-tip" hidden></div>
+    </div>
+    <div id="map-legend" class="map-legend"></div>
+    <div id="map-list" class="map-list"></div>
+  </section>
   <div id="grid" class="grid"></div>
   <p id="empty" class="empty" hidden>Aucun article ne correspond à ces filtres.</p>
 </main>

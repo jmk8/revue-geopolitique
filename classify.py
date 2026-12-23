@@ -3,8 +3,10 @@
 Syntaxe des mots-clés :
   - insensible à la casse et aux accents ;
   - "mot*"  = préfixe (mot, mots, motif...) ;
-  - "=MOT"  = sensible à la casse (pour les sigles : US, UE, UN...).
+  - "=MOT"  = sensible à la casse (pour les sigles : US, UE, UN...) ;
+  - thèmes seulement : "~mot" = mot faible, "!expr" = leurre (voir plus bas).
 Les mots-clés les plus longs sont testés en premier : "Corée du Nord" l'emporte sur "Corée".
+Un leurre (pays "_" ou "!expr") consomme le texte sans rien compter : "France 24" ne vaut pas "France".
 """
 import re
 import unicodedata
@@ -14,7 +16,7 @@ REGIONS = ["Europe", "Moyen-Orient", "Afrique", "Asie-Pacifique", "Amériques", 
 # Pays : (région, mots-clés séparés par des virgules)
 COUNTRIES = {
     # ---------------- Europe ----------------
-    "France": ("Europe", "france, francais, francaise, francais, francaises, french, elysee, quai d'orsay, macron"),
+    "France": ("Europe", "france, francais, francaise, francais, francaises, french, elysee, quai d'orsay, macron, jordan bardella, bardella"),
     "Allemagne": ("Europe", "allemagne, allemand, allemande, allemands, allemandes, germany, german, germans, berlin, bundeswehr"),
     "Royaume-Uni": ("Europe", "royaume-uni, britannique*, grande-bretagne, british, britain, =UK, londres, london, downing street"),
     "Italie": ("Europe", "italie, italien*, italy, italian*, rome"),
@@ -23,7 +25,8 @@ COUNTRIES = {
     "Belgique": ("Europe", "belgique, belge*, belgium, belgian*"),
     "Pays-Bas": ("Europe", "pays-bas, neerlandais*, netherlands, dutch, la haye, the hague, amsterdam"),
     "Suisse": ("Europe", "suisse*, switzerland, swiss, geneve, geneva, berne"),
-    "Autriche": ("Europe", "autriche, autrichien*, austria, austrian*, vienne, vienna"),
+    # "vienne" seul attraperait le subjonctif ("qu'il vienne") : on exige "à/de Vienne"
+    "Autriche": ("Europe", "autriche, autrichien*, austria, austrian*, a vienne, de vienne, vienna"),
     "Pologne": ("Europe", "pologne, polonais*, poland, polish, varsovie, warsaw"),
     "Tchéquie": ("Europe", "tchequie, republique tcheque, tcheque*, czech*, prague"),
     "Slovaquie": ("Europe", "slovaquie, slovaque*, slovakia, slovak"),
@@ -58,6 +61,7 @@ COUNTRIES = {
     "Arménie": ("Europe", "armenie, armenien*, armenia*, erevan, yerevan"),
     "Azerbaïdjan": ("Europe", "azerbaidjan*, azerbaijan*, azeri*, bakou, baku, haut-karabakh, karabakh"),
     "Chypre": ("Europe", "chypre, chypriote*, cyprus, cypriot*"),
+    "Vatican": ("Europe", "vatican, saint-siege, holy see, pape, pope, souverain pontife, pontiff"),
     "Union européenne": ("Europe", "union europeenne, european union, =UE, =EU, commission europeenne, european commission, parlement europeen, european parliament, bruxelles, brussels"),
     # ---------------- Moyen-Orient ----------------
     "Israël": ("Moyen-Orient", "israel*, tel-aviv, tel aviv, jerusalem, tsahal, =IDF, netanyahu, netanyahou"),
@@ -153,7 +157,7 @@ COUNTRIES = {
     "Tadjikistan": ("Asie-Pacifique", "tadjikistan, tajikistan, douchanbe, dushanbe"),
     "Turkménistan": ("Asie-Pacifique", "turkmenistan, achgabat, ashgabat"),
     # ---------------- Amériques ----------------
-    "États-Unis": ("Amériques", "etats-unis, etats unis, united states, =US, =USA, =U.S., americain, americaine, americains, americaines, american, americans, washington, maison blanche, white house, pentagone, pentagon, trump, rubio, hegseth, congres americain, us congress"),
+    "États-Unis": ("Amériques", "etats-unis, etats unis, united states, =US, =USA, =U.S., americain, americaine, americains, americaines, american, americans, washington, maison blanche, white house, pentagone, pentagon, trump, rubio, hegseth, congres americain, us congress, new mexico, nouveau-mexique"),
     "Canada": ("Amériques", "canada, canadien*, canadian*, ottawa"),
     "Mexique": ("Amériques", "mexique, mexicain*, mexico, mexican*"),
     "Cuba": ("Amériques", "cuba, cubain*, cuban*, la havane, havana"),
@@ -174,8 +178,12 @@ COUNTRIES = {
     "Guatemala": ("Amériques", "guatemala*"),
     "Salvador": ("Amériques", "el salvador, salvador, salvadorien*, salvadoran*, bukele"),
     "République dominicaine": ("Amériques", "republique dominicaine, dominican republic"),
-    # Leurre : absorbe "latino-américain", "Latin America"... pour ne pas les compter comme États-Unis
-    "_": ("Monde", "latin america*, amerique latine, latino-americain*, sud-americain*, south america*, amerique du sud, central america*, amerique centrale"),
+    # Leurres : expressions qui contiennent un mot-clé de pays sans désigner ce pays
+    # ("latino-américain" n'est pas les États-Unis, "France 24" n'est pas la France...).
+    "_": ("Monde", "latin america*, amerique latine, latino-americain*, sud-americain*, south america*, amerique du sud, central america*, amerique centrale, "
+          "france 24, radio france, france inter, france culture, france info, franceinfo, france televisions, agence france-presse, france-presse, "
+          "michael jordan, air jordan, guinea pig*, cochon d'inde, cochons d'inde, thanksgiving turkey, roast turkey, turkey dinner, "
+          "ocean indien, indian ocean"),
     # ---------------- Monde (organisations) ----------------
     "ONU": ("Monde", "onu, nations unies, united nations, =UN, conseil de securite, security council, guterres, unesco, unicef, =OMS, =WHO, casques bleus, peacekeep*"),
     "OTAN": ("Monde", "otan, nato, alliance atlantique, rutte"),
@@ -191,21 +199,112 @@ REGION_WORDS = {
     "Monde": "=G7, =G20, =BRICS, brics",
 }
 
-THEMES = ["Diplomatie", "Défense", "Conflits"]
+# ---------------------------------------------------------------- thèmes
+# Syntaxe en plus de celle des pays :
+#   "~mot" = mot faible (poids 1 au lieu de 2) : ne suffit pas seul dans le chapô ;
+#   "!expr" = leurre : expression qui neutralise un mot-clé ("trade war" n'est pas une guerre).
+# Un thème est retenu si son score atteint THEME_MIN ; un mot du titre compte TITLE_WEIGHT fois.
+THEME_MIN = 2
+TITLE_WEIGHT = 1.5
+
+THEMES = ["Diplomatie", "Défense", "Conflits", "Nucléaire", "Économie", "Énergie",
+          "Politique", "Migrations", "Humanitaire", "Cyber & tech"]
 
 THEME_WORDS = {
     "Diplomatie": {
-        "fr": "diplomat*, ambassad*, sommet, sommets, negociation*, negocier, negocie, pourparlers, accord, accords, traite de paix, traite international, traites internationaux, sanction*, chef de la diplomatie, affaires etrangeres, secretaire d'etat, mediation*, mediateur*, emissaire*, envoye special, consul, consuls, consulat*, visite officielle, visite d'etat, bilateral*, multilateral*, relations internationales, geopoliti*, droits de douane, alliance*, onu, nations unies, conseil de securite, union europeenne, =UE, =G7, =G20, brics, otan, entretien telephonique, rencontre avec, partenariat strategique, reconnaissance de l'etat",
-        "en": "diplomat*, embass*, ambassador*, summit*, negotiat*, talks, peace deal, peace plan, peace process, agreement*, accord, accords, treaty, treaties, sanction*, foreign minister*, foreign ministry, foreign policy, secretary of state, state department, mediat*, envoy*, consul, consulate*, state visit, bilateral*, multilateral*, geopoliti*, tariff*, alliance*, united nations, =UN, security council, european union, =EU, =G7, =G20, brics, nato, phone call, strategic partnership, recognition of",
+        "fr": "diplomat*, ~visite, ~delegation*, ambassad*, ~sommet, ~sommets, negociation*, negocier, negocie, pourparlers, ~accord, ~accords, traite de paix, traite international, traites internationaux, "
+              "accord de paix, plan de paix, processus de paix, chef de la diplomatie, affaires etrangeres, secretaire d'etat, mediation*, mediateur*, emissaire*, envoye special, "
+              "consul, consuls, consulat*, visite officielle, visite d'etat, bilateral*, multilateral*, relations internationales, geopoliti*, ~alliance*, onu, nations unies, "
+              "conseil de securite, ~union europeenne, =UE, =G7, =G20, brics, otan, ~entretien telephonique, ~rencontre avec, partenariat strategique, reconnaissance de l'etat, "
+              "!accord commercial, !accord de libre-echange",
+        "en": "diplomat*, diplomacy, foreign affairs, ~visit*, ~delegation*, embass*, ambassador*, ~summit*, negotiat*, ~talks, peace talks, peace deal, peace plan, peace process, ~agreement*, ~accord, ~accords, treaty, treaties, "
+              "foreign minister*, foreign ministry, foreign policy, secretary of state, state department, mediat*, envoy*, consul, consulate*, state visit, bilateral*, multilateral*, "
+              "geopoliti*, ~alliance*, united nations, =UN, security council, ~european union, =EU, =G7, =G20, brics, nato, ~phone call, strategic partnership, recognition of, "
+              "!trade agreement*, !trade deal*, !honda accord, !of its own accord, !plea agreement, !plea deal",
     },
     "Défense": {
-        "fr": "armee, armees, militaire*, defense, ministre des armees, otan, missile*, drone*, fregate*, sous-marin*, porte-avions, avion de combat, avions de combat, avions de chasse, rafale, f-35, f-16, munition*, armement*, arme, armes, arme nucleaire, dissuasion, pentagone, etat-major, marine nationale, armee de l'air, forces speciales, soldat*, troupes, exercice militaire, exercices militaires, navire de guerre, navires de guerre, industrie de defense, budget de la defense, conscription, service militaire, mobilisation, hypersonique*, renseignement*, espion*, espionnage, cyberdefense, dgse, =CIA, mossad, tsahal, bundeswehr, nucleaire militaire, char, chars, blinde*, artillerie, obus, base militaire, base navale, legion etrangere, opex, sentinelle, barkhane, gendarmerie maritime",
-        "en": "army, armies, armed forces, military, militar*, defense, defence, pentagon, nato, missile*, drone*, frigate*, submarine*, aircraft carrier*, warship*, fighter jet*, fighter aircraft, combat aircraft, f-35, f-16, rafale, munition*, ammunition, weapon*, arms, nuclear deterrent, deterrence, navy, naval, air force, special forces, soldier*, troop*, military exercise*, drills, defense industry, defence industry, defense budget, defence budget, conscription, mobilization, mobilisation, hypersonic*, intelligence agenc*, spy, spies, espionage, cyber defense, =CIA, mossad, =IDF, bundeswehr, battle tank*, artillery, shells, air defense, air defence, procurement, marines, pentagon, hegseth",
+        "fr": "armee, armees, militaire*, ~defense, ministre des armees, ministere des armees, otan, missile*, drone*, fregate*, sous-marin*, porte-avions, avion de combat, avions de combat, "
+              "avions de chasse, rafale, f-35, f-16, munition*, armement*, ~arme, ~armes, arme nucleaire, dissuasion, pentagone, etat-major, marine nationale, armee de l'air, forces speciales, "
+              "soldat*, ~troupes, exercice militaire, exercices militaires, navire de guerre, navires de guerre, industrie de defense, budget de la defense, conscription, service militaire, "
+              "~mobilisation, hypersonique*, ~renseignement*, espion*, espionnage, cyberdefense, dgse, =CIA, mossad, tsahal, bundeswehr, ~char, ~chars, blinde*, artillerie, obus, "
+              "base militaire, base navale, legion etrangere, opex, barkhane, "
+              "!avocat de la defense, !avocats de la defense, !legitime defense, !defense des droits, !defense de l'environnement, !char de carnaval, !armes a feu",
+        "en": "army, armies, armed forces, military, militar*, ~defense, ~defence, pentagon, nato, missile*, drone*, frigate*, submarine*, aircraft carrier*, warship*, fighter jet*, "
+              "fighter aircraft, combat aircraft, f-35, f-16, rafale, munition*, ammunition, weapon*, ~arms, nuclear deterrent, deterrence, navy, naval, air force, special forces, "
+              "soldier*, troop*, military exercise*, ~drills, defense industry, defence industry, defense budget, defence budget, conscription, ~mobilization, ~mobilisation, hypersonic*, "
+              "intelligence agenc*, ~spy, ~spies, espionage, cyber defense, =CIA, mossad, =IDF, bundeswehr, battle tank*, artillery, ~shells, air defense, air defence, ~procurement, "
+              "~marines, hegseth, "
+              "!defense attorney*, !defense lawyer*, !defence lawyer*, !self-defense, !self-defence, !legal defense, !legal defence, !arms race of, !open arms",
     },
     "Conflits": {
-        "fr": "guerre*, frappe*, bombard*, bombe*, attaque*, offensive*, combat, combats, combattant*, affrontement*, rebelle*, insurge*, djihad*, jihad*, terroris*, attentat*, otage*, cessez-le-feu, treve, invasion, envahi*, coup d'etat, putsch*, putschiste*, junte, milice*, genocide, massacre*, bataille, tue, tues, tuee, tuees, tuer, morts civils, victimes civiles, conflit*, violences, crise humanitaire, humanitaire, refugies, deplaces, annexion, occupation militaire, front ukrainien, ligne de front, insurrection, enlevement*, embuscade*, explosion*",
-        "en": "war, wars, warfare, wartime, strike*, airstrike*, air strike*, bomb*, attack*, offensive*, combat, fighting, fighters, clash*, rebel*, insurgen*, jihad*, terror*, hostage*, ceasefire, cease-fire, truce, invasion, invad*, coup, putsch, junta, militia*, genocide, massacre*, battle*, shelling, killed, killing*, civilian casualties, conflict*, violence, humanitarian, refugee*, displaced, annex*, occupation, frontline, front line, insurgency, abduct*, kidnap*, ambush*, explosion*, gunmen, armed group*",
+        "fr": "guerre*, ~frappe*, bombardement*, bombarde*, ~bombe*, ~attaque*, ~offensive*, ~combat, ~combats, combattant*, affrontement*, rebelle*, insurge*, djihad*, jihad*, "
+              "terroris*, attentat*, otage*, cessez-le-feu, treve, invasion, envahi*, coup d'etat, putsch*, putschiste*, junte, milice*, genocide, massacre*, ~bataille, ~tue, ~tues, "
+              "~tuee, ~tuees, ~tuer, morts civils, victimes civiles, conflit*, ~violences, annexion, occupation militaire, front ukrainien, ligne de front, insurrection, enlevement*, "
+              "embuscade*, ~explosion*, frappe aerienne, frappes aeriennes, frappe de drone, frappes de drones, "
+              "!guerre commerciale, !guerre des prix, !guerre des chefs, !guerre des droits de douane, !guerre culturelle, !seconde guerre mondiale, !premiere guerre mondiale, "
+              "!frappe par, !frappes par, !frappee par, !frappees par, !bataille juridique, !bataille judiciaire, !bataille politique, !combat contre le cancer, !crise cardiaque, "
+              "!attaque cardiaque, !bombe a retardement, !conflit d'interets, !conflits d'interets",
+        "en": "war, wars, warfare, wartime, ~strike*, airstrike*, air strike*, drone strike*, ~bomb*, bombing*, ~attack*, ~offensive*, ~combat, ~fighting, ~fighters, ~clash*, rebel*, "
+              "insurgen*, jihad*, terror*, hostage*, ceasefire, cease-fire, truce, invasion, invad*, coup, putsch, junta, militia*, genocide, massacre*, ~battle*, shelling, ~killed, "
+              "~killing*, civilian casualties, conflict*, ~violence, annex*, ~occupation, frontline, front line, insurgency, abduct*, kidnap*, ambush*, ~explosion*, gunmen, armed group*, "
+              "!trade war*, !price war*, !culture war*, !war of words, !tariff war*, !world war ii, !world war two, !second world war, !heart attack*, !panic attack*, !asthma attack*, "
+              "!shark attack*, !dog attack*, !on strike, !strike action, !general strike, !workers strike, !rail strike, !hunger strike, !strike a deal, !strikes a deal, !struck a deal, "
+              "!box office bomb, !photobomb*, !bath bomb*, !conflict of interest*, !legal battle*, !court battle*, !battle with cancer, !battleground state*",
     },
+    "Nucléaire": {
+        "fr": "nucleaire*, atomique*, uranium, plutonium, ~enrichissement, centrifugeuse*, =AIEA, aiea, dissuasion nucleaire, ogive*, essai nucleaire, non-proliferation, new start",
+        "en": "nuclear, atomic, uranium, plutonium, ~enrichment, centrifuge*, =IAEA, warhead*, non-proliferation, nonproliferation, new start",
+    },
+    "Économie": {
+        "fr": "economie*, economique*, commerce exterieur, ~commercial*, guerre commerciale, accord commercial, accord de libre-echange, libre-echange, droits de douane, douane*, "
+              "surtaxe*, tarifs douaniers, sanction*, embargo*, exportation*, importation*, =FMI, banque mondiale, =OMC, organisation mondiale du commerce, inflation, =PIB, recession, "
+              "~dette, ~budget, investissement*, chaine d'approvisionnement, chaines d'approvisionnement, terres rares, minerais critiques, metaux critiques, banque centrale, "
+              "taux d'interet, ~bourse, ~monnaie, ~croissance, !centre commercial, !centres commerciaux",
+        "en": "econom*, ~trade, trade war*, trade deal*, trade agreement*, free trade, tariff*, sanction*, embargo*, export*, imports, importing, =IMF, world bank, =WTO, inflation, "
+              "=GDP, recession, ~debt, ~budget, investment*, supply chain*, rare earth*, critical minerals, central bank*, interest rate*, ~stock market*, ~currency, ~growth",
+    },
+    "Énergie": {
+        "fr": "energie*, energetique*, petrole*, petrolier*, ~gaz, gazier*, gazoduc*, oleoduc*, ~pipeline*, =GNL, gaz naturel liquefie, opep, =OPEP, electricite, centrale nucleaire, "
+              "centrales nucleaires, ~renouvelable*, eolien*, ~solaire, hydrogene, charbon, raffinerie*, baril*, carburant*, hydrocarbure*, nord stream, transition energetique, "
+              "flotte fantome, !gaz lacrymogene*, !gaz lacrymogenes",
+        "en": "energy, ~oil, crude, petroleum, ~gas, natural gas, =LNG, opec, =OPEC, ~pipeline*, refiner*, barrel*, electricity, power grid*, power plant*, nuclear plant*, nuclear power, "
+              "~renewable*, wind farm*, ~solar, hydrogen, coal, ~fuel*, hydrocarbon*, nord stream, shadow fleet, oil tanker*, "
+              "!tear gas, !palm oil, !olive oil, !gas station*, !gaslight*",
+    },
+    "Politique": {
+        "fr": "election*, electoral*, scrutin*, presidentielle*, legislative*, referendum*, ~vote, ~votes, ~voter, candidat*, campagne electorale, premier ministre, ~gouvernement, "
+              "parlement*, coalition*, ~opposition, ~manifestation*, ~manifestant*, destitution, constitution*, constitutionnel*, investiture, ~democratie, ~democratique, "
+              "dissolution, motion de censure, chef de l'etat, president elu, presidente elue, ~parti, !manifestation sportive",
+        "en": "election*, electoral, ~vote*, ~voter*, ballot*, ~poll, ~polls, ~polling, referendum*, candidate*, ~campaign*, prime minister, parliament*, coalition*, ~opposition, ~protest*, "
+              "impeach*, constitution*, ~inaugurat*, ~democra*, president-elect, no-confidence, snap election*, ~party",
+    },
+    "Migrations": {
+        "fr": "migrant*, migratoire*, migration*, immigration, immigre*, emigr*, demandeur d'asile, demandeurs d'asile, demande d'asile, demandes d'asile, droit d'asile, ~asile, "
+              "refugie*, sans-papiers, ~expulsion*, ~frontiere*, passeur*, traversee de la manche, lampedusa, frontex, regularisation*",
+        "en": "migrant*, migration, immigra*, emigra*, asylum, refugee*, deport*, ~border*, ~smuggl*, frontex, lampedusa, undocumented",
+    },
+    "Humanitaire": {
+        "fr": "humanitaire*, famine, ~faim, malnutrition, epidemie*, ebola, cholera, mpox, =OMS, refugie*, ~deplace*, camp de refugies, =HCR, =PAM, unicef, croix-rouge, =MSF, "
+              "medecins sans frontieres, seisme*, tremblement de terre, ~inondation*, cyclone*, ouragan*, ~secheresse*, catastrophe naturelle, crise humanitaire",
+        "en": "humanitarian, ~aid, famine, ~hunger, malnutrition, epidemic*, ~outbreak*, ebola, cholera, mpox, refugee*, displaced, =UNHCR, =WFP, unicef, red cross, red crescent, =MSF, "
+              "doctors without borders, earthquake*, ~flood*, cyclone*, hurricane*, typhoon*, ~drought*, !hunger strike",
+    },
+    "Cyber & tech": {
+        "fr": "cyber*, piratage, pirate informatique, pirates informatiques, hacker*, rancongiciel*, intelligence artificielle, =IA, semi-conducteur*, puces electroniques, ~puces, "
+              "~satellite*, ~spatial*, starlink, desinformation, ingerence numerique, tiktok, =5G, huawei, donnees personnelles, quantique*",
+        "en": "cyber*, ~hack*, ransomware, artificial intelligence, =AI, semiconductor*, ~chip*, ~satellite*, starlink, spacex, disinformation, misinformation, tiktok, huawei, =5G, "
+              "quantum, !chip in, !chipped in",
+    },
+}
+
+# Hors sujet (sport, culture, people...) : signalé, masqué par défaut dans la page.
+# Retenu si ce score atteint THEME_MIN et dépasse celui du meilleur thème géopolitique.
+OFFTOPIC_WORDS = {
+    "fr": "football*, ligue des champions, ligue 1, coupe du monde de football, mondial de football, =PSG, rugby, tennis, cyclisme, formule 1, jeux olympiques, =JO, handball, "
+          "~basket*, ~match, ~buteur, ~acteur, ~actrice, comedien*, chanteur, chanteuse, cineaste, realisateur, realisatrice, ~film, ~films, cinema, festival de cannes, cesar, "
+          "oscar*, hollywood, serie televisee, ~album, ~concert*, telerealite, recette*, gastronomie, horoscope",
+    "en": "football*, soccer, premier league, champions league, world cup, rugby, tennis, cricket*, golf, formula one, =F1, olympic*, =NBA, =NFL, ~match, ~actor, ~actress, ~singer, "
+          "~film, ~films, ~movie*, cinema, hollywood, oscar*, box office, ~album, ~concert*, celebrit*, recipe*, fashion week",
 }
 
 
@@ -217,13 +316,19 @@ def norm(s: str) -> str:
 
 
 def _compile(mapping):
-    """mapping: {label: "kw1, kw2"} -> (regex insensible, regex sensible, table)"""
+    """mapping: {label: "kw1, kw2"} -> (regex insensible, regex sensible), chaque regex avec sa table [(label, poids)].
+    Les leurres ("!expr") reçoivent le label "_" ; les mots faibles ("~mot") le poids 1, les autres 2."""
     ci, cs = [], []
     for label, words in mapping.items():
         for w in words.split(","):
             w = w.strip()
             if not w:
                 continue
+            lab, weight = label, 2
+            if w.startswith("!"):
+                lab, w = "_", w[1:]
+            elif w.startswith("~"):
+                weight, w = 1, w[1:]
             sensitive = w.startswith("=")
             if sensitive:
                 w = w[1:]
@@ -231,59 +336,97 @@ def _compile(mapping):
                 w = norm(w).lower()
             prefix = w.endswith("*")
             w = w.rstrip("*")
-            (cs if sensitive else ci).append((w, prefix, label))
+            (cs if sensitive else ci).append((w, prefix, lab, weight))
 
     def build(entries, flags):
         if not entries:
             return None, []
         entries = sorted(entries, key=lambda e: -len(e[0]))
         parts = []
-        for i, (w, prefix, _) in enumerate(entries):
+        for i, (w, prefix, _, _) in enumerate(entries):
             body = re.escape(w).replace(r"\ ", r"\s+")
             tail = r"[\w-]*" if prefix else r"(?![\w])"
-            # pas précédé d'une lettre ni d'un trait d'union ("latino-americain" != "americain")
-            parts.append(rf"(?P<k{i}>(?<![\w-]){body}{tail})")
-        rx = re.compile("|".join(parts), flags)
-        return rx, [e[2] for e in entries]
+            parts.append(rf"(?P<k{i}>{body}{tail})")
+        # pas précédé d'une lettre ni d'un trait d'union ("latino-americain" != "americain") ;
+        # testé une seule fois en tête : bien plus rapide qu'une condition par mot-clé
+        rx = re.compile(r"(?<![\w-])(?:" + "|".join(parts) + ")", flags)
+        return rx, [(e[2], e[3]) for e in entries]
 
     return build(ci, re.IGNORECASE), build(cs, 0)
 
 
 def _find(compiled, text):
+    """Liste des (label, poids) trouvés, leurres exclus."""
     found = []
+    if not text:
+        return found
     t = norm(text)
-    for (rx, labels), src in ((compiled[0], t.lower()), (compiled[1], t)):
+    for (rx, table), src in ((compiled[0], t.lower()), (compiled[1], t)):
         if rx is None:
             continue
         for m in rx.finditer(src):
-            found.append(labels[int(m.lastgroup[1:])])
+            label, weight = table[int(m.lastgroup[1:])]
+            if label != "_":
+                found.append((label, weight))
     return found
+
+
+def _score(compiled, title, summary):
+    """Score par label : mots du titre x TITLE_WEIGHT, mots du chapô x 1."""
+    scores = {}
+    for text, mult in ((title, TITLE_WEIGHT), (summary, 1)):
+        for label, weight in _find(compiled, text):
+            scores[label] = scores.get(label, 0) + weight * mult
+    return scores
 
 
 _COUNTRY_RX = _compile({k: v[1] for k, v in COUNTRIES.items()})
 _REGION_RX = _compile(REGION_WORDS)
-_THEME_RX = {lang: _compile({t: THEME_WORDS[t][lang] for t in THEMES}) for lang in ("fr", "en")}
+# Un regex par thème : un même mot peut servir à deux thèmes (ex. "OTAN" : Diplomatie et Défense)
+_THEME_RX = {lang: {t: _compile({t: THEME_WORDS[t][lang]}) for t in THEMES} for lang in ("fr", "en")}
+_OFFTOPIC_RX = {lang: _compile({"off": OFFTOPIC_WORDS[lang]}) for lang in ("fr", "en")}
 
 
-def detect_places(text: str):
-    """Retourne (pays triés par fréquence, régions)."""
-    hits = _find(_COUNTRY_RX, text)
+def detect_places(title: str, summary: str = ""):
+    """Retourne (pays principaux, pays secondaires, régions).
+
+    Un pays est principal s'il est cité dans le titre, cité au moins deux fois dans le chapô,
+    ou s'il est le plus cité de l'article. Les autres sont secondaires : affichés en étiquette
+    discrète, mais sans faire apparaître l'article dans leur pays ni leur région."""
+    title_list = [c for c, _ in _find(_COUNTRY_RX, title)]
+    summary_list = [c for c, _ in _find(_COUNTRY_RX, summary)]
+    title_hits = set(title_list)
     counts = {}
-    for c in hits:
+    for c in summary_list:
         counts[c] = counts.get(c, 0) + 1
-    counts.pop("_", None)
-    countries = sorted(counts, key=lambda c: -counts[c])
+    first = {}                                   # ordre d'apparition : départage les égalités
+    for c in title_list + summary_list:
+        first.setdefault(c, len(first))
+    score = {c: counts.get(c, 0) + (3 if c in title_hits else 0) for c in first}
+    ranked = sorted(score, key=lambda c: (-score[c], first[c]))
+    main = [c for c in ranked if c in title_hits or counts.get(c, 0) >= 2]
+    if not main and ranked:
+        main = [ranked[0]]
+    minor = [c for c in ranked if c not in main]
     regions = []
-    for c in countries:
+    for c in main:
         r = COUNTRIES[c][0]
         if r not in regions:
             regions.append(r)
-    for r in _find(_REGION_RX, text):
+    for r, _ in _find(_REGION_RX, f"{title} . {summary}"):
         if r not in regions:
             regions.append(r)
-    return countries, regions
+    return main, minor, regions
 
 
-def detect_themes(text: str, lang: str):
-    hits = _find(_THEME_RX.get(lang, _THEME_RX["en"]), text)
-    return [t for t in THEMES if t in hits]
+def detect_themes(title: str, summary: str, lang: str):
+    """Retourne (thèmes retenus, dans l'ordre de THEMES ; meilleur score géopolitique)."""
+    rx = _THEME_RX.get(lang, _THEME_RX["en"])
+    scores = {t: _score(rx[t], title, summary).get(t, 0) for t in THEMES}
+    themes = [t for t in THEMES if scores[t] >= THEME_MIN]
+    return themes, max(scores.values(), default=0)
+
+
+def is_offtopic(title: str, summary: str, lang: str, geo_score: float):
+    off = _score(_OFFTOPIC_RX.get(lang, _OFFTOPIC_RX["en"]), title, summary).get("off", 0)
+    return off >= THEME_MIN and off > geo_score

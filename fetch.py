@@ -6,6 +6,7 @@ import html
 import json
 import logging
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -13,19 +14,20 @@ from pathlib import Path
 
 import feedparser
 
-from classify import COUNTRIES, detect_places, detect_themes
-from sources import FEEDS
+from classify import COUNTRIES, THEMES, detect_places, detect_themes, is_offtopic
+from cluster import assign as assign_clusters
+from sources import FEEDS, SOURCES
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 NEWS_FILE = DATA / "news.json"
 OG_CACHE_FILE = DATA / "og_cache.json"
 
-WINDOW_HOURS = 48
+WINDOW_HOURS = 7 * 24      # la page propose 24 h / 48 h / 7 jours
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
 SUMMARY_MAX = 320
 SHORT_SUMMARY = 80          # en dessous, on va chercher og:description
-OG_CACHE_DAYS = 7
+OG_CACHE_DAYS = 8
 
 log = logging.getLogger("revue")
 
@@ -162,11 +164,34 @@ def write_json(path, obj):
     tmp.replace(path)
 
 
+def _keep_previous(items, since, now):
+    """Reprend les articles du passage précédent encore dans la fenêtre mais sortis des flux.
+
+    Les flux ne gardent souvent que 20 à 50 articles : sans cela, la vue « 7 jours »
+    serait presque vide pour les sources à fort volume. Rien d'autre n'est conservé."""
+    old = load_json(NEWS_FILE, {}).get("items", [])
+    kept = 0
+    for it in old:
+        key = clean_link(it.get("link", ""))
+        if key in items or it.get("source") not in SOURCES:
+            continue
+        if not (since <= it.get("published", 0) <= now + 3600):
+            continue
+        items[key] = {
+            "id": it["id"], "title": it["title"], "link": it["link"], "summary": it.get("summary", ""),
+            "image": it.get("image"), "source": it["source"], "lang": it.get("lang", "en"),
+            "published": it["published"],
+            "_region_hints": set(it.get("feed_regions", [])), "_theme_hints": set(it.get("feed_themes", [])),
+        }
+        kept += 1
+    return kept
+
+
 def build(progress=lambda msg: None):
     DATA.mkdir(exist_ok=True)
     now = time.time()
     since = now - WINDOW_HOURS * 3600
-    errors, items = [], {}
+    errors, items, feeds = [], {}, []
 
     progress("Lecture des flux RSS…")
     with cf.ThreadPoolExecutor(12) as ex:
@@ -179,13 +204,18 @@ def build(progress=lambda msg: None):
                 log.warning("Flux en échec %s : %s", feed[1], exc)
                 errors.append({"source": feed[0], "url": feed[1], "error": str(exc)[:200]})
                 continue
+            stat = {"source": name, "url": url, "entries": len(entries), "recent": 0, "newest": None}
+            feeds.append(stat)
             for e in entries:
                 link, title = e.get("link"), strip_html(e.get("title", ""))
                 if not is_http(link) or not title:
                     continue
                 ts = entry_time(e)
+                if ts is not None and ts <= now + 3600:
+                    stat["newest"] = max(stat["newest"] or 0, ts)
                 if ts is None or ts < since or ts > now + 3600:
                     continue
+                stat["recent"] += 1
                 key = clean_link(link)
                 it = items.get(key)
                 if it is None:
@@ -205,6 +235,15 @@ def build(progress=lambda msg: None):
                     it["_region_hints"].add(region)
                 if theme:
                     it["_theme_hints"].add(theme)
+
+    # Flux qui répondent mais n'ont rien publié dans la fenêtre : probablement cassés ou abandonnés
+    silent = [{"source": f["source"], "url": f["url"],
+               "error": "aucun article" if not f["entries"] else "aucun article daté de moins de %d jours" % (WINDOW_HOURS // 24)}
+              for f in feeds if f["recent"] == 0]
+    for f in silent:
+        log.warning("Flux muet %s : %s", f["url"], f["error"])
+
+    kept = _keep_previous(items, since, now)
 
     # Doublons de titre au sein d'une même source (liens différents)
     seen = {}
@@ -226,17 +265,26 @@ def build(progress=lambda msg: None):
     if todo:
         progress(f"Recherche des images manquantes ({len(todo)} articles)…")
 
+        # Au plus 3 requêtes simultanées par site (au-delà, certains répondent 429)
+        per_host = {}
+        for it in todo:
+            per_host.setdefault(urllib.parse.urlsplit(it["link"]).netloc, threading.Semaphore(3))
+
         def job(it):
             try:
-                return it["link"], fetch_og(it["link"])
+                with per_host[urllib.parse.urlsplit(it["link"]).netloc]:
+                    return it["link"], fetch_og(it["link"]), True
             except Exception as exc:
                 log.info("og échec %s : %s", it["link"], exc)
-                return it["link"], {}
+                # 403/404 : inutile de réessayer ; 429, 5xx, délai dépassé : on réessaiera au prochain passage
+                code = getattr(exc, "code", None)
+                return it["link"], {}, code in (401, 403, 404, 410)
 
         with cf.ThreadPoolExecutor(16) as ex:
-            for link, og in ex.map(job, todo):
-                og["t"] = now
-                cache[link] = og
+            for link, og, cacheable in ex.map(job, todo):
+                if cacheable:
+                    og["t"] = now
+                    cache[link] = og
     write_json(OG_CACHE_FILE, cache)
 
     progress("Classement…")
@@ -251,31 +299,40 @@ def build(progress=lambda msg: None):
         if it["summary"].strip(" .…").lower() == it["title"].strip(" .…").lower():
             it["summary"] = ""
 
-        text = f"{it['title']} . {it['summary']}"
-        countries, regions = detect_places(text)
-        for r in sorted(it.pop("_region_hints")):
+        region_hints, theme_hints = sorted(it.pop("_region_hints")), sorted(it.pop("_theme_hints"))
+        countries, minor, regions = detect_places(it["title"], it["summary"])
+        for r in region_hints:
             if r not in regions:
                 regions.append(r)
         if not regions:
             regions = ["Monde"]
-        themes = detect_themes(text, it["lang"])
-        for t in sorted(it.pop("_theme_hints")):
+        themes, geo_score = detect_themes(it["title"], it["summary"], it["lang"])
+        for t in theme_hints:
             if t not in themes:
                 themes.append(t)
-        it.update(countries=countries, regions=regions, themes=themes)
+        info = SOURCES.get(it["source"], {})
+        it.update(countries=countries, countries_minor=minor, regions=regions, themes=themes,
+                  offtopic=info.get("type", "info") == "info" and not theme_hints and is_offtopic(it["title"], it["summary"], it["lang"], geo_score),
+                  source_type=info.get("type", "info"), paywall=bool(info.get("payant")),
+                  feed_regions=region_hints, feed_themes=theme_hints)
         out.append(it)
 
     out.sort(key=lambda x: -x["published"])
+    progress("Regroupement des articles par événement…")
+    assign_clusters(out)
     result = {
         "generated": now,
         "window_hours": WINDOW_HOURS,
         "feeds_total": len(FEEDS),
         "errors": errors,
+        "silent": silent,
+        "themes": THEMES,
         "country_regions": {c: r for c, (r, _) in COUNTRIES.items() if c != "_"},
         "items": out,
     }
     write_json(NEWS_FILE, result)
-    log.info("Génération terminée : %d articles, %d flux en échec", len(out), len(errors))
+    log.info("Génération terminée : %d articles (dont %d repris du passage précédent), %d flux en échec, %d muets",
+             len(out), kept, len(errors), len(silent))
     return result
 
 
@@ -283,4 +340,8 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     t0 = time.time()
     r = build(print)
-    print(f"{len(r['items'])} articles en {time.time() - t0:.1f}s, erreurs : {r['errors']}")
+    print(f"{len(r['items'])} articles en {time.time() - t0:.1f}s")
+    for e in r["errors"]:
+        print(f"  en échec : {e['source']} ({e['url']}) : {e['error']}")
+    for e in r["silent"]:
+        print(f"  muet : {e['source']} ({e['url']}) : {e['error']}")

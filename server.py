@@ -26,7 +26,7 @@ IDLE_HOURS = 2
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/style.css": ("style.css", "text/css")}
+          "/style.css": ("style.css", "text/css"), "/world.json": ("world.json", "application/json")}
 
 (ROOT / "logs").mkdir(exist_ok=True)
 logging.basicConfig(filename=ROOT / "logs" / "revue.log", level=logging.INFO, encoding="utf-8",

@@ -1,33 +1,59 @@
 # Revue géopolitique
 
 Revue de presse locale : relations internationales, diplomatie, défense, conflits.
-Les articles des 48 dernières heures, classés par région et pays, puis par thème.
+Les articles des 7 derniers jours (affichage 24 h, 48 h ou 7 jours), classés par région et pays, puis par thème,
+et regroupés quand plusieurs sources traitent du même événement.
 
 ## Utilisation
 
 Double-clic sur **« Revue géopolitique »** sur le bureau :
 - démarre un petit serveur local (`http://127.0.0.1:8765/`) ;
-- récupère les flux RSS, soit 15 à 25 s au premier lancement ;
+- récupère les flux RSS (environ 1 min au premier lancement, le temps de chercher les images manquantes) ;
 - ouvre la page dans Firefox. Le bouton **Actualiser** relance la récupération.
 
 Le serveur s'arrête tout seul après 2 h sans activité. Un nouveau clic sur le raccourci le relance, ou rafraîchit les données s'il tourne encore.
+
+Dans la page :
+- **Liste / Carte** : la carte colore les pays selon le nombre d'articles (pays principal) ; un clic sur un pays filtre la liste. `#carte` à la fin de l'adresse ouvre directement la carte.
+- **24 h / 48 h / 7 jours** : période affichée.
+- **Récents / À la une** : « À la une » classe les sujets par nombre de sources qui les couvrent.
+- **Type de source** : actualité, analyse (revues, think tanks), officiel (ONU), défense (presse spécialisée). « € » signale une source en partie payante.
+- **Non lus seulement**, **Tout marquer comme lu** : un sujet devient lu dès qu'on ouvre l'un de ses articles. L'état est gardé dans le navigateur (8 jours).
+- **Hors sujet** : sport, culture, people… détectés par mots-clés, masqués par défaut.
+- Le bandeau signale les flux **en échec** et les flux **muets** (qui répondent mais n'ont rien publié depuis 7 jours) ; le détail s'affiche au survol.
 
 ## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `sources.py` | Liste des flux RSS : ajouter ou retirer une source ici |
-| `classify.py` | Mots-clés pays → région, et mots-clés des thèmes |
+| `sources.py` | Liste des flux RSS, et type / accès payant de chaque source : ajouter ou retirer une source ici |
+| `classify.py` | Mots-clés pays → région, mots-clés des thèmes et du hors-sujet, leurres |
+| `cluster.py` | Regroupement des articles traitant du même événement |
 | `fetch.py` | Récupération, déduplication, images manquantes (og:image), classement → `data/news.json` |
 | `server.py` | Serveur local + lanceur |
-| `web/` | La page (HTML/CSS/JS) |
-| `logs/revue.log` | Journal (flux en échec, etc.) |
+| `web/` | La page (HTML/CSS/JS) ; `world.json` = contours des pays pour la carte |
+| `tools/build_map.py` | Régénère `web/world.json` (inutile sauf changement de la liste des pays) |
+| `logs/revue.log` | Journal (flux en échec ou muets, etc.) |
 
 Tester la récupération seule : `.venv\Scripts\python.exe fetch.py`
 
+Aucune dépendance en plus de `feedparser`. Les articles encore dans la fenêtre de 7 jours mais sortis des flux
+sont repris du passage précédent (`data/news.json`) ; rien d'autre n'est archivé.
+
+## Classement
+
+- Un **pays principal** est cité dans le titre, ou au moins deux fois dans le chapô, ou est le plus cité. Les autres pays apparaissent en étiquette pointillée, sans faire entrer l'article dans leur pays ou leur région.
+- **Thèmes** : Diplomatie, Défense, Conflits, Nucléaire, Économie, Énergie, Politique, Migrations, Humanitaire, Cyber & tech. Un mot du titre compte 1,5 fois ; les mots ambigus (« ~frappe », « ~attack ») ne suffisent pas seuls.
+- **Leurres** : expressions qui neutralisent un mot-clé (« trade war » n'est pas une guerre, « France 24 » n'est pas la France, « Jordan Bardella » n'est pas la Jordanie). Syntaxe en tête de `classify.py`.
+
 ## Limites connues
 
-- Le classement par mots-clés fait des erreurs, par exemple « polar bears killed » est classé dans Conflits. Pour les corriger, il faut ajuster les listes dans `classify.py`.
-- Un article qui cite plusieurs pays apparaît dans chacun d'eux.
+- Le classement par mots-clés reste imparfait : ajuster les listes et les leurres dans `classify.py`.
+- Le regroupement se fait sur les mots des titres : il rapproche bien les titres d'une même langue, moins bien un titre français et un titre anglais.
 - « Congo » seul est rattaché à la RD Congo.
-- Le flux France 24 Amériques n'est pas inclus : son adresse renvoie une boucle de redirection.
+- Flux non inclus faute d'adresse fonctionnelle (testé le 23/12/2026) : France 24 Amériques (boucle de redirection), Quai d'Orsay, SEAE, OTAN, Politico Europe, Chatham House, CSIS, Times of Israel, L'Orient-Le Jour, Middle East Eye. Nikkei Asia est exclu : son flux n'a pas de dates.
+- Carte : Vatican, Bahreïn et Singapour sont trop petits pour la carte au 1:110 m ; ils restent dans la liste sous la carte.
+
+## Crédits
+
+Contours de la carte : [world-atlas](https://github.com/topojson/world-atlas) (licence ISC, Michael Bostock), d'après Natural Earth (domaine public).
