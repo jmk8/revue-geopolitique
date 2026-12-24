@@ -14,7 +14,7 @@ Double-clic sur **« Revue géopolitique »** sur le bureau :
 Le serveur s'arrête tout seul après 2 h sans activité. Un nouveau clic sur le raccourci le relance, ou rafraîchit les données s'il tourne encore.
 
 Dans la page :
-- **Liste / Carte** : la carte colore les pays selon le nombre d'articles (pays principal) ; un clic sur un pays filtre la liste. `#carte` à la fin de l'adresse ouvre directement la carte.
+- **Liste / Carte** : la carte colore chaque pays et y affiche le nombre de sujets (groupes d'articles) dont il est un pays principal ; un clic sur un pays ou sur son nombre filtre la liste. Un trait relie deux pays cités dans un même sujet (pays principaux ou cités en passant), d'autant plus épais que les sujets sont nombreux ; un clic sur le trait affiche ces sujets. Molette pour zoomer, glisser pour se déplacer, boutons + / − / vue d'ensemble. `#carte` à la fin de l'adresse ouvre directement la carte.
 - **24 h / 48 h / 7 jours** : période affichée.
 - **Récents / À la une** : « À la une » classe les sujets par nombre de sources qui les couvrent.
 - **Type de source** : actualité, analyse (revues, think tanks), officiel (ONU), défense (presse spécialisée). « € » signale une source en partie payante.

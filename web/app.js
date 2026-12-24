@@ -12,7 +12,7 @@ const READ_DAYS = 8;
 
 const saved = JSON.parse(localStorage.getItem("revue-filtres") || "{}");
 const state = {
-  data: null, q: "", country: null,
+  data: null, q: "", country: null, pair: null,
   region: saved.region || null, theme: saved.theme || null,
   window: saved.window || 48, sort: saved.sort || "recent", type: saved.type || null,
   unreadOnly: !!saved.unreadOnly, showOff: false, view: saved.view || "list",
@@ -72,6 +72,10 @@ const inWindow = (it) => it.published >= Date.now() / 1000 - state.window * 3600
 const matchQ = (it) => !state.q || norm(`${it.title} ${it.summary} ${it.source} ${it.countries.join(" ")}`).includes(state.q);
 const matchRegion = (it) => !state.region || it.regions.includes(state.region);
 const matchCountry = (it) => !state.country || it.countries.includes(state.country);
+// Paire de pays (trait de la carte) : les deux pays sont cités, en pays principal ou en passant
+const allCountries = (it) => [...new Set([...it.countries, ...(it.countries_minor || [])])];
+const matchPair = (it) => !state.pair || state.pair.every((c) => allCountries(it).includes(c));
+const matchGeo = (it) => matchRegion(it) && matchCountry(it) && matchPair(it);
 const matchTheme = (it) => !state.theme || (state.theme === OTHER ? it.themes.length === 0 : it.themes.includes(state.theme));
 const matchType = (it) => !state.type || (it.source_type || "info") === state.type;
 const matchOff = (it) => state.showOff || !it.offtopic;
@@ -109,10 +113,10 @@ function renderFilters(items) {
   // Régions (comptées avec thème + recherche)
   const base = pool.filter(matchTheme);
   const reg = $("regions");
-  reg.replaceChildren(chip("Toutes", base.length, !state.region, () => { state.region = null; state.country = null; save(); render(); }));
+  reg.replaceChildren(chip("Toutes", base.length, !state.region, () => { state.region = null; state.country = null; state.pair = null; save(); render(); }));
   for (const r of REGIONS) {
     const n = base.filter((it) => it.regions.includes(r)).length;
-    reg.append(chip(r, n, state.region === r, () => { state.region = state.region === r ? null : r; state.country = null; save(); render(); }));
+    reg.append(chip(r, n, state.region === r, () => { state.region = state.region === r ? null : r; state.country = null; state.pair = null; save(); render(); }));
   }
 
   // Pays de la région choisie
@@ -125,14 +129,14 @@ function renderFilters(items) {
     if (state.country && !counts.has(state.country)) counts.set(state.country, 0);
     const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
     $("countries").replaceChildren(...list.map(([c, n]) =>
-      chip(c, n, state.country === c, () => { state.country = state.country === c ? null : c; render(); })));
+      chip(c, n, state.country === c, () => { state.country = state.country === c ? null : c; state.pair = null; render(); })));
     cRow.hidden = list.length === 0;
   } else {
     cRow.hidden = true;
   }
 
   // Thèmes (comptés avec région + pays + recherche)
-  const geo = pool.filter((it) => matchRegion(it) && matchCountry(it));
+  const geo = pool.filter(matchGeo);
   const th = $("themes");
   th.replaceChildren(chip("Tous", geo.length, !state.theme, () => { state.theme = null; save(); render(); }));
   for (const t of themesList()) {
@@ -234,9 +238,61 @@ let world = null;
 const SEQ_LIGHT = ["#b6d5f8", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"];
 const SEQ_DARK = ["#0e3d7e", "#1b64be", "#338ced", "#84b9f3", "#cce3fd"];
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
+const NS = "http://www.w3.org/2000/svg";
+const mk = (tag, attrs = {}) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+
+// Point où placer le nombre d'un pays : dans son plus grand polygone, le point le plus éloigné des bords
+// (le centre de gravité tombe parfois hors du pays : Croatie, Norvège…)
+function labelPoint(d) {
+  const rings = [];
+  let cur = null, x = 0, y = 0;
+  for (const [, cmd, args] of d.matchAll(/([Mlz])([^Mlz]*)/g)) {
+    const v = args.trim() ? args.trim().split(/[\s,]+/).map(Number) : [];
+    if (cmd === "M") { x = v[0]; y = v[1]; cur = [[x, y]]; rings.push(cur); }
+    else if (cmd === "l") for (let i = 0; i + 1 < v.length; i += 2) { x += v[i]; y += v[i + 1]; cur.push([x, y]); }
+  }
+  const area = (r) => Math.abs(r.reduce((s, [ax, ay], i) => { const [bx, by] = r[(i + 1) % r.length]; return s + ax * by - bx * ay; }, 0)) / 2;
+  const ring = rings.reduce((a, b) => (area(b) > area(a) ? b : a));
+  const inside = (px, py) => {
+    let ok = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) ok = !ok;
+    }
+    return ok;
+  };
+  const edgeDist = (px, py) => {
+    let m = Infinity;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, ay] = ring[j], [bx, by] = ring[i];
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+      m = Math.min(m, Math.hypot(px - ax - t * dx, py - ay - t * dy));
+    }
+    return m;
+  };
+  const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  let best = [(x0 + x1) / 2, (y0 + y1) / 2], bestD = -1;
+  for (let pass = 0; pass < 3; pass++) {
+    const N = 14, sx = (x1 - x0) / N, sy = (y1 - y0) / N;
+    for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+      const px = x0 + i * sx, py = y0 + j * sy;
+      if (!inside(px, py)) continue;
+      const dd = edgeDist(px, py);
+      if (dd > bestD) { bestD = dd; best = [px, py]; }
+    }
+    // affinage autour du meilleur point
+    [x0, x1, y0, y1] = [best[0] - sx, best[0] + sx, best[1] - sy, best[1] + sy];
+  }
+  return best;
+}
 
 async function loadWorld() {
-  if (!world) world = await (await fetch("/world.json")).json();
+  if (!world) {
+    world = await (await fetch("/world.json")).json();
+    world.labels = Object.fromEntries(Object.entries(world.countries).map(([c, d]) => [c, labelPoint(d)]));
+  }
   return world;
 }
 
@@ -253,12 +309,122 @@ function bins(max) {
   return out;
 }
 
+// --- zoom (molette) et déplacement (glisser) : on change le viewBox ; pastilles et traits gardent leur taille à l'écran
+const zoom = { base: null, vb: null, drag: null, moved: false };
+const MAX_ZOOM = 12;
+
+function unitsPerPx() {
+  const r = $("map").getBoundingClientRect();
+  return r.width && r.height ? Math.max(zoom.vb.w / r.width, zoom.vb.h / r.height) : 1;
+}
+
+function clampView() {
+  const { base, vb } = zoom;
+  vb.w = Math.min(base.w, Math.max(base.w / MAX_ZOOM, vb.w));
+  vb.h = vb.w * base.h / base.w;
+  vb.x = Math.min(base.x + base.w - vb.w, Math.max(base.x, vb.x));
+  vb.y = Math.min(base.y + base.h - vb.h, Math.max(base.y, vb.y));
+}
+
+function applyView() {
+  if (!zoom.vb) return;
+  const svg = $("map");
+  const { x, y, w, h } = zoom.vb;
+  svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+  const k = unitsPerPx();
+  for (const g of svg.querySelectorAll(".badge")) g.setAttribute("transform", `translate(${g.dataset.x} ${g.dataset.y}) scale(${k})`);
+  $("map-reset").disabled = w >= zoom.base.w;
+}
+
+function zoomAt(f, cx, cy) {
+  const { vb } = zoom;
+  const w = Math.min(zoom.base.w, Math.max(zoom.base.w / MAX_ZOOM, vb.w / f));
+  const r = w / vb.w;
+  vb.x = cx - (cx - vb.x) * r;
+  vb.y = cy - (cy - vb.y) * r;
+  vb.w = w;
+  clampView();
+  applyView();
+}
+
+function svgPoint(e) {
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform($("map").getScreenCTM().inverse());
+  return [pt.x, pt.y];
+}
+
+function setupZoom() {
+  const svg = $("map");
+  svg.addEventListener("wheel", (e) => {
+    if (!zoom.vb) return;
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    zoomAt(Math.exp(-dy * 0.002), ...svgPoint(e));
+  }, { passive: false });
+  svg.addEventListener("pointerdown", (e) => {
+    if (!zoom.vb || e.button !== 0) return;
+    zoom.drag = { x: e.clientX, y: e.clientY, vx: zoom.vb.x, vy: zoom.vb.y, id: e.pointerId };
+    zoom.moved = false;
+  });
+  svg.addEventListener("pointermove", (e) => {
+    const d = zoom.drag;
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!zoom.moved && Math.hypot(dx, dy) < 5) return;
+    if (!zoom.moved) { zoom.moved = true; svg.setPointerCapture(d.id); svg.classList.add("dragging"); $("map-tip").hidden = true; }
+    const k = unitsPerPx();
+    zoom.vb.x = d.vx - dx * k;
+    zoom.vb.y = d.vy - dy * k;
+    clampView();
+    applyView();
+  });
+  const end = () => {
+    zoom.drag = null;
+    svg.classList.remove("dragging");
+    // le clic qui suit un glisser ne sélectionne rien
+    if (zoom.moved) setTimeout(() => { zoom.moved = false; }, 0);
+  };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+  const center = () => [zoom.vb.x + zoom.vb.w / 2, zoom.vb.y + zoom.vb.h / 2];
+  $("map-in").addEventListener("click", () => zoom.vb && zoomAt(1.6, ...center()));
+  $("map-out").addEventListener("click", () => zoom.vb && zoomAt(1 / 1.6, ...center()));
+  $("map-reset").addEventListener("click", () => { if (zoom.vb) { zoom.vb = { ...zoom.base }; applyView(); } });
+  window.addEventListener("resize", applyView);
+}
+
+function showTip(e, text) {
+  if (zoom.moved) return;
+  const tip = $("map-tip");
+  tip.hidden = false;
+  tip.textContent = text;
+  const r = $("map").parentElement.getBoundingClientRect();
+  tip.style.left = `${e.clientX - r.left + 14}px`;
+  tip.style.top = `${e.clientY - r.top + 14}px`;
+}
+
+const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+
 async function renderMap(pool) {
   const w = await loadWorld();
   const svg = $("map");
-  const counts = new Map();
-  for (const it of pool) for (const c of it.countries) counts.set(c, (counts.get(c) || 0) + 1);
-  const max = Math.max(0, ...[...counts.entries()].filter(([c]) => c in w.countries).map(([, n]) => n));
+  const cr = state.data.country_regions || {};
+  const tip = $("map-tip");
+
+  // Comptage en sujets (groupes d'articles sur le même événement), comme les cartes sous la carte.
+  // « Non lus seulement » : un sujet compte tant qu'un de ses articles concernés n'est pas lu.
+  const key = (it) => it.cluster || it.id;
+  const counts = new Map(), pairs = new Map();
+  const add = (m, k, v) => { if (!m.has(k)) m.set(k, new Set()); m.get(k).add(v); };
+  for (const it of pool) {
+    if (state.unreadOnly && isRead(it)) continue;
+    for (const c of it.countries) add(counts, c, key(it));
+    const all = allCountries(it).filter((c) => c in w.countries).sort((a, b) => a.localeCompare(b, "fr"));
+    for (let i = 0; i < all.length; i++)
+      for (let j = i + 1; j < all.length; j++) add(pairs, `${all[i]}|${all[j]}`, key(it));
+  }
+  const nOf = (c) => (counts.get(c) || new Set()).size;
+
+  const max = Math.max(0, ...Object.keys(w.countries).map(nOf));
   const classes = bins(Math.max(1, max));
   const ramp = dark.matches ? SEQ_DARK : SEQ_LIGHT;
   const colorOf = (n) => {
@@ -266,57 +432,120 @@ async function renderMap(pool) {
     const i = classes.findIndex(([lo, hi]) => n >= lo && n <= hi);
     return ramp[Math.round((i < 0 ? classes.length - 1 : i) * (ramp.length - 1) / Math.max(1, classes.length - 1))];
   };
-  const cr = state.data.country_regions || {};
-  const NS = "http://www.w3.org/2000/svg";
-  const mk = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
-  svg.setAttribute("viewBox", `0 0 ${w.width} ${w.height}`);
+
+  const pickCountry = (name) => {
+    if (zoom.moved) return;
+    if (!nOf(name) && state.country !== name) return;
+    state.country = state.country === name ? null : name;
+    state.pair = null;
+    if (state.country) state.region = cr[name] || state.region;
+    save(); render();
+  };
+  const pickPair = (pair) => {
+    if (zoom.moved) return;
+    const same = state.pair && state.pair.join("|") === pair.join("|");
+    state.pair = same ? null : pair;
+    state.country = null;
+    if (state.pair) state.region = null;
+    save(); render();
+  };
+
   svg.replaceChildren();
   svg.append(mk("path", { d: w.background.join(""), class: "land none" }));
-  const tip = $("map-tip");
+  const lands = mk("g");
+  svg.append(lands);
   for (const [name, d] of Object.entries(w.countries)) {
-    const n = counts.get(name) || 0;
+    const n = nOf(name);
     const p = mk("path", { d, class: "land" + (n ? " has" : " none") + (state.country === name ? " sel" : "") +
       (state.region && cr[name] !== state.region ? " dim" : "") });
     const fill = colorOf(n);
     if (fill) p.style.fill = fill;
-    p.addEventListener("mousemove", (e) => {
-      tip.hidden = false;
-      tip.textContent = `${name} — ${n} article${n > 1 ? "s" : ""}`;
-      const r = svg.parentElement.getBoundingClientRect();
-      tip.style.left = `${e.clientX - r.left + 14}px`;
-      tip.style.top = `${e.clientY - r.top + 14}px`;
-    });
+    p.addEventListener("mousemove", (e) => showTip(e, `${name} — ${plural(n, "sujet")}`));
     p.addEventListener("mouseleave", () => { tip.hidden = true; });
-    p.addEventListener("click", () => {
-      if (!n && state.country !== name) return;
-      state.country = state.country === name ? null : name;
-      if (state.country) state.region = cr[name] || state.region;
-      save(); render();
-    });
-    svg.append(p);
+    p.addEventListener("click", () => pickCountry(name));
+    lands.append(p);
   }
   // une sélection au-dessus des voisins (contour visible en entier)
-  const sel = svg.querySelector(".sel");
-  if (sel) svg.append(sel);
-  // recadrage sur les terres (l'Antarctique est omis : pas de bande vide en bas)
-  const bb = svg.getBBox();
-  if (bb.width) svg.setAttribute("viewBox", `${bb.x - 4} ${bb.y - 4} ${bb.width + 8} ${bb.height + 8}`);
+  const sel = lands.querySelector(".sel");
+  if (sel) lands.append(sel);
+
+  // vue d'ensemble : recadrage sur les terres (l'Antarctique est omis : pas de bande vide en bas)
+  if (!zoom.base) {
+    const bb = svg.getBBox();
+    zoom.base = { x: bb.x - 4, y: bb.y - 4, w: bb.width + 8, h: bb.height + 8 };
+    zoom.vb = { ...zoom.base };
+  }
+
+  // traits entre deux pays cités dans un même sujet ; légèrement courbés pour distinguer ceux qui se croisent
+  const selPair = state.pair && state.pair.join("|");
+  const links = mk("g", { class: "links" + (state.country || selPair ? " focus" : "") });
+  const pairList = [...pairs].map(([k, s]) => [k, s.size]).sort((a, b) => a[1] - b[1]);
+  const maxPair = Math.max(1, ...pairList.map(([, n]) => n));
+  for (const [k, n] of pairList) {
+    const pair = k.split("|");
+    const [[ax, ay], [bx, by]] = pair.map((c) => w.labels[c]);
+    const dx = bx - ax, dy = by - ay;
+    const cx = (ax + bx) / 2 - dy * 0.15, cy = (ay + by) / 2 + dx * 0.15;
+    const d = `M${ax} ${ay}Q${cx} ${cy} ${bx} ${by}`;
+    const on = k === selPair || (state.country && pair.includes(state.country));
+    const g = mk("g", { class: "link" + (on ? " on" : "") + (k === selPair ? " sel" : "") });
+    const width = 1 + 4 * Math.sqrt(n / maxPair);
+    g.append(mk("path", { d, class: "line", style: `stroke-width:${width.toFixed(2)}px` }), mk("path", { d, class: "hit" }));
+    g.addEventListener("mousemove", (e) => showTip(e, `${pair[0]} – ${pair[1]} — ${plural(n, "sujet")}`));
+    g.addEventListener("mouseleave", () => { tip.hidden = true; });
+    g.addEventListener("click", () => pickPair(pair));
+    links.append(g);
+  }
+  // trait sélectionné au premier plan
+  const selLink = links.querySelector(".link.sel");
+  if (selLink) links.append(selLink);
+  svg.append(links);
+
+  // pastilles : nombre de sujets par pays (les plus gros au-dessus)
+  const badges = mk("g", { class: "badges" });
+  for (const name of Object.keys(w.countries).filter(nOf).sort((a, b) => nOf(a) - nOf(b))) {
+    const n = nOf(name), [x, y] = w.labels[name];
+    const bw = 8 + 6.5 * String(n).length;
+    const g = mk("g", { class: "badge" + (state.country === name ? " sel" : ""), "data-x": x, "data-y": y });
+    g.append(mk("rect", { x: -bw / 2, y: -8, width: bw, height: 16, rx: 8 }));
+    const t = mk("text", { x: 0, y: 0.5 });
+    t.textContent = String(n);
+    g.append(t);
+    g.addEventListener("mousemove", (e) => showTip(e, `${name} — ${plural(n, "sujet")}`));
+    g.addEventListener("mouseleave", () => { tip.hidden = true; });
+    g.addEventListener("click", () => pickCountry(name));
+    badges.append(g);
+  }
+  svg.append(badges);
+  applyView();
 
   $("map-legend").replaceChildren(
-    el("span", { class: "lg-title" }, "Articles par pays (pays principal) :"),
+    el("span", { class: "lg-title" }, "Sujets par pays (pays principal) :"),
     ...classes.map(([lo, hi]) => el("span", { class: "lg" }, el("i", { style: `background:${colorOf(lo)}` }), lo === hi ? `${lo}` : `${lo}–${hi}`)),
-    el("span", { class: "lg" }, el("i", { class: "zero" }), "aucun"));
+    el("span", { class: "lg" }, el("i", { class: "zero" }), "aucun"),
+    el("span", { class: "lg" }, el("i", { class: "link-key" }), "sujet citant les deux pays (même en passant)"),
+    el("span", { class: "lg hint" }, "Molette : zoom · glisser : déplacer"));
 
   // tableau : tous les pays cités (y compris organisations et pays trop petits pour la carte)
-  const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+  const list = [...counts].map(([c, s]) => [c, s.size]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
   $("map-list").replaceChildren(...list.map(([c, n]) =>
     chip(c + (c in w.countries ? "" : " ·"), n, state.country === c, () => {
       state.country = state.country === c ? null : c;
+      state.pair = null;
       if (state.country && cr[c] && cr[c] !== "Monde") state.region = cr[c];
       else if (state.country) state.region = null;
       save(); render();
     })));
   $("map-list").title = "· = absent de la carte (organisation ou pays trop petit à cette échelle)";
+}
+
+function renderSelection() {
+  const box = $("selection");
+  box.hidden = !state.pair;
+  if (!state.pair) return;
+  box.replaceChildren(
+    "Sujets citant à la fois ", el("b", {}, state.pair[0]), " et ", el("b", {}, state.pair[1]), " ",
+    el("button", { type: "button", class: "chip ghost", onclick: () => { state.pair = null; render(); } }, "Retirer ce filtre"));
 }
 
 function render() {
@@ -326,10 +555,11 @@ function render() {
   renderControls(items);
   renderFilters(items);
   const pool = items.filter((it) => matchBase(it) && matchTheme(it));
-  const shown = pool.filter((it) => matchRegion(it) && matchCountry(it));
+  const shown = pool.filter(matchGeo);
   const groups = groupClusters(shown);
   $("map-view").hidden = state.view !== "map";
   if (state.view === "map") renderMap(pool);
+  renderSelection();
   $("grid").replaceChildren(...groups.map((g, i) => card(g, i)));
   $("empty").hidden = groups.length > 0 || items.length === 0;
   $("mark-all").onclick = () => { markRead(shown); render(); };
@@ -339,6 +569,7 @@ function render() {
 $("unread").addEventListener("click", () => { state.unreadOnly = !state.unreadOnly; save(); render(); });
 $("offtopic").addEventListener("click", () => { state.showOff = !state.showOff; render(); });
 dark.addEventListener("change", () => state.view === "map" && render());
+setupZoom();
 
 async function loadNews() {
   const r = await fetch("/api/news");

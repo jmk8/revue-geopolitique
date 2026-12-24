@@ -42,10 +42,16 @@
     <div class="map-wrap">
       <svg id="map" role="img" aria-label="Carte du nombre d'articles par pays"></svg>
       <div id="map-tip" class="map-tip" hidden></div>
+      <div class="map-zoom">
+        <button type="button" id="map-in" title="Zoomer" aria-label="Zoomer">+</button>
+        <button type="button" id="map-out" title="Dézoomer" aria-label="Dézoomer">−</button>
+        <button type="button" id="map-reset" title="Vue d'ensemble" aria-label="Vue d'ensemble">⤢</button>
+      </div>
     </div>
     <div id="map-legend" class="map-legend"></div>
     <div id="map-list" class="map-list"></div>
   </section>
+  <div id="selection" class="selection" hidden></div>
   <div id="grid" class="grid"></div>
   <p id="empty" class="empty" hidden>Aucun article ne correspond à ces filtres.</p>
 </main>
