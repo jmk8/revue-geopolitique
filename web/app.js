@@ -6,21 +6,23 @@ const OTHER = "Autres";
 const WINDOWS = [[24, "24 h"], [48, "48 h"], [168, "7 jours"]];
 const SORTS = [["recent", "Récents"], ["une", "À la une"]];
 const TYPES = [[null, "Toutes sources"], ["info", "Actualité"], ["analyse", "Analyse"], ["officiel", "Officiel"], ["défense", "Défense"]];
-const VIEWS = [["list", "Liste"], ["map", "Carte"]];
+const VIEWS = [["list", "Liste"], ["map", "Carte"], ["politique", "Politique"]];
 const READ_KEY = "revue-lus";
 const READ_DAYS = 8;
+const FAV_KEY = "revue-favoris";
 
 const saved = JSON.parse(localStorage.getItem("revue-filtres") || "{}");
 const state = {
   data: null, q: "", country: null, pair: null,
-  region: saved.region || null, theme: saved.theme || null,
+  region: saved.region || null, theme: saved.theme || null, polCountry: saved.polCountry || null,
   window: saved.window || 48, sort: saved.sort || "recent", type: saved.type || null,
-  unreadOnly: !!saved.unreadOnly, showOff: false, view: saved.view || "list",
+  unreadOnly: !!saved.unreadOnly, favOnly: !!saved.favOnly, showOff: false, view: saved.view || "list",
 };
 
-// Adresse directe : http://127.0.0.1:8765/#carte ouvre la vue carte, #liste la liste
+// Adresse directe : http://127.0.0.1:8765/#carte ouvre la vue carte, #liste la liste, #politique la vue Politique
 if (location.hash === "#carte") state.view = "map";
 else if (location.hash === "#liste") state.view = "list";
+else if (location.hash === "#politique") state.view = "politique";
 
 const $ = (id) => document.getElementById(id);
 const norm = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -45,8 +47,8 @@ function ago(ts) {
 }
 
 function save() {
-  const { region, theme, window, sort, type, unreadOnly, view } = state;
-  localStorage.setItem("revue-filtres", JSON.stringify({ region, theme, window, sort, type, unreadOnly, view }));
+  const { region, theme, polCountry, window, sort, type, unreadOnly, favOnly, view } = state;
+  localStorage.setItem("revue-filtres", JSON.stringify({ region, theme, polCountry, window, sort, type, unreadOnly, favOnly, view }));
 }
 
 // --- lus / non lus (stockés dans le navigateur, purgés après READ_DAYS jours)
@@ -65,6 +67,21 @@ function markRead(items) {
   localStorage.setItem(READ_KEY, JSON.stringify(read));
 }
 
+// --- favoris : copie de l'article gardée dans le navigateur, sans limite de durée
+// (l'article reste consultable après sa sortie de la fenêtre de 7 jours), jusqu'à ce qu'on le retire
+const favs = (() => {
+  try { return JSON.parse(localStorage.getItem(FAV_KEY) || "{}"); } catch { return {}; }
+})();
+const FAV_FIELDS = ["id", "title", "link", "summary", "image", "source", "lang", "published", "paywall", "source_type",
+                    "countries", "countries_minor", "regions", "themes", "feed_countries", "revue"];
+const isFav = (it) => it.id in favs;
+function toggleFav(it) {
+  if (isFav(it)) delete favs[it.id];
+  else favs[it.id] = { ...Object.fromEntries(FAV_FIELDS.map((k) => [k, it[k]])), saved: Math.round(Date.now() / 1000) };
+  localStorage.setItem(FAV_KEY, JSON.stringify(favs));
+}
+const favList = () => Object.values(favs).sort((a, b) => b.saved - a.saved);
+
 // --- filtres
 const themesList = () => (state.data && state.data.themes) || DEFAULT_THEMES;
 const themeClass = (t) => "t" + themesList().indexOf(t);
@@ -75,12 +92,20 @@ const matchCountry = (it) => !state.country || it.countries.includes(state.count
 // Paire de pays (trait de la carte) : les deux pays sont cités, en pays principal ou en passant
 const allCountries = (it) => [...new Set([...it.countries, ...(it.countries_minor || [])])];
 const matchPair = (it) => !state.pair || state.pair.every((c) => allCountries(it).includes(c));
-const matchGeo = (it) => matchRegion(it) && matchCountry(it) && matchPair(it);
+// Vue Politique : pays du flux de politique intérieure, ou pays principal d'un article de la revue classé « Politique »
+const polCountries = (it) => [...new Set([...(it.feed_countries || []),
+  ...(it.revue !== false && it.themes.includes("Politique") ? it.countries : [])])];
+const isPol = () => state.view === "politique";
+// Liste et Carte : seulement les articles venus d'un flux de la revue géopolitique (pas la politique intérieure)
+const inView = (it) => (isPol() ? polCountries(it).length > 0 : it.revue !== false);
+const matchPol = (it) => !state.polCountry || polCountries(it).includes(state.polCountry);
+const matchGeo = (it) => (isPol() ? matchPol(it) : matchRegion(it) && matchCountry(it) && matchPair(it));
 const matchTheme = (it) => !state.theme || (state.theme === OTHER ? it.themes.length === 0 : it.themes.includes(state.theme));
 const matchType = (it) => !state.type || (it.source_type || "info") === state.type;
 const matchOff = (it) => state.showOff || !it.offtopic;
 // Filtre « non lus » : un groupe reste visible tant qu'un de ses articles n'est pas lu (voir groupClusters)
-const matchBase = (it) => inWindow(it) && matchType(it) && matchOff(it) && matchQ(it);
+// En vue « Favoris », période, type de source et hors-sujet ne s'appliquent pas : un favori reste visible
+const matchBase = (it) => matchQ(it) && (state.favOnly || (inWindow(it) && matchType(it) && matchOff(it) && inView(it)));
 
 function chip(label, count, on, onclick) {
   return el("button", { type: "button", class: "chip" + (on ? " on" : ""), onclick }, label,
@@ -93,23 +118,52 @@ function seg(id, options, current, onpick) {
 }
 
 function renderControls(items) {
-  seg("view", VIEWS, state.view, (v) => { state.view = v; save(); render(); });
+  seg("view", VIEWS, state.view, (v) => {
+    // entre la revue et la vue Politique, le thème choisi n'a plus le même sens : on le retire
+    if ((v === "politique") !== isPol()) state.theme = null;
+    state.view = v; save(); render();
+  });
   seg("window", WINDOWS, state.window, (v) => { state.window = v; save(); render(); });
   seg("sort", SORTS, state.sort, (v) => { state.sort = v; save(); render(); });
   seg("types", TYPES, state.type, (v) => { state.type = v; save(); render(); });
   const u = $("unread");
   u.className = "chip" + (state.unreadOnly ? " on" : "");
   u.textContent = "Non lus seulement";
-  const nOff = items.filter((it) => it.offtopic && inWindow(it)).length;
+  const nOff = items.filter((it) => it.offtopic && inWindow(it) && inView(it)).length;
   const o = $("offtopic");
   o.className = "chip" + (state.showOff ? " on" : "");
   o.replaceChildren("Hors sujet", el("span", { class: "n" }, String(nOff)));
   o.title = "Sport, culture, people… détectés par mots-clés et masqués par défaut";
-  o.hidden = nOff === 0;
+  o.hidden = nOff === 0 || state.favOnly;
+  const nFav = Object.keys(favs).length;
+  const f = $("favs");
+  f.className = "chip" + (state.favOnly ? " on" : "");
+  f.replaceChildren("★ Favoris", el("span", { class: "n" }, String(nFav)));
+  f.title = "Articles mis de côté avec ☆ ; gardés dans ce navigateur jusqu'à ce qu'on les retire";
+  for (const id of ["window", "types"]) $(id).hidden = state.favOnly;
+}
+
+function renderPolCountries(base) {
+  const counts = new Map();
+  for (const it of base) for (const c of polCountries(it)) counts.set(c, (counts.get(c) || 0) + 1);
+  if (state.polCountry && !counts.has(state.polCountry)) counts.set(state.polCountry, 0);
+  const list = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fr"));
+  $("pol-countries").replaceChildren(
+    chip("Tous", base.length, !state.polCountry, () => { state.polCountry = null; save(); render(); }),
+    ...list.map(([c, n]) => chip(c, n, state.polCountry === c, () => {
+      state.polCountry = state.polCountry === c ? null : c; save(); render();
+    })));
 }
 
 function renderFilters(items) {
   const pool = items.filter(matchBase);
+  $("regions-row").hidden = isPol();
+  $("pol-row").hidden = !isPol();
+  if (isPol()) {
+    $("countries-row").hidden = true;
+    renderPolCountries(pool.filter(matchTheme));
+    return renderThemes(pool);
+  }
   // Régions (comptées avec thème + recherche)
   const base = pool.filter(matchTheme);
   const reg = $("regions");
@@ -135,7 +189,11 @@ function renderFilters(items) {
     cRow.hidden = true;
   }
 
-  // Thèmes (comptés avec région + pays + recherche)
+  renderThemes(pool);
+}
+
+// Thèmes (comptés avec région + pays + recherche)
+function renderThemes(pool) {
   const geo = pool.filter(matchGeo);
   const th = $("themes");
   th.replaceChildren(chip("Tous", geo.length, !state.theme, () => { state.theme = null; save(); render(); }));
@@ -187,7 +245,8 @@ function card(g, i) {
     : null;
   const tags = el("div", { class: "tags" });
   for (const t of it.themes) tags.append(el("span", { class: `tag ${themeClass(t)}` }, t));
-  for (const c of it.countries.slice(0, 4)) tags.append(el("span", { class: "tag" }, c));
+  // pays du flux (politique intérieure) : l'article ne nomme souvent pas son pays
+  for (const c of [...new Set([...it.countries, ...(it.feed_countries || [])])].slice(0, 4)) tags.append(el("span", { class: "tag" }, c));
   for (const c of (it.countries_minor || []).slice(0, 2)) tags.append(el("span", { class: "tag minor", title: "Pays cité en passant" }, c));
 
   let also = null;
@@ -201,7 +260,18 @@ function card(g, i) {
     if (others.length > 5) also.append(el("div", { class: "more" }, `et ${others.length - 5} autre${others.length > 6 ? "s" : ""}…`));
   }
 
-  const node = el("article", { class: "card" + (g.read ? " read" : "") },
+  const star = el("button", { type: "button", class: "fav" + (isFav(it) ? " on" : ""), onclick: () => {
+    toggleFav(it);
+    if (state.favOnly) return render();
+    star.classList.toggle("on", isFav(it));
+    star.textContent = isFav(it) ? "★" : "☆";
+    star.title = isFav(it) ? "Retirer des favoris" : "Ajouter aux favoris";
+    renderControls(state.data.items);
+  } }, isFav(it) ? "★" : "☆");
+  star.title = isFav(it) ? "Retirer des favoris" : "Ajouter aux favoris";
+  star.setAttribute("aria-label", star.title);
+
+  const node = el("article", { class: "card" + (g.read ? " read" : "") }, star,
     el("a", { class: "main", href: safeLink(it), target: "_blank", rel: "noopener noreferrer", onclick: open, onauxclick: open },
       img,
       el("div", { class: "body" },
@@ -217,7 +287,7 @@ function renderMeta() {
   const meta = $("meta");
   if (!d || !d.generated) { meta.textContent = "Aucune donnée pour l'instant."; return; }
   const t = new Date(d.generated * 1000);
-  const n = d.items.filter(inWindow).length;
+  const n = d.items.filter((it) => inWindow(it) && inView(it)).length;
   const label = WINDOWS.find(([v]) => v === state.window)[1];
   meta.replaceChildren(
     `${n} articles · ${label} · ${d.feeds_total} flux · mis à jour à ` +
@@ -550,9 +620,9 @@ function renderSelection() {
 
 function render() {
   if (!state.data) return;
-  const items = state.data.items;
+  const items = state.favOnly ? favList() : state.data.items;
   renderMeta();
-  renderControls(items);
+  renderControls(state.data.items);
   renderFilters(items);
   const pool = items.filter((it) => matchBase(it) && matchTheme(it));
   const shown = pool.filter(matchGeo);
@@ -561,19 +631,22 @@ function render() {
   if (state.view === "map") renderMap(pool);
   renderSelection();
   $("grid").replaceChildren(...groups.map((g, i) => card(g, i)));
-  $("empty").hidden = groups.length > 0 || items.length === 0;
+  $("empty").hidden = groups.length > 0 || (items.length === 0 && !state.favOnly);
+  $("empty").textContent = state.favOnly && !items.length
+    ? "Aucun favori : cliquez sur ☆ en haut d'un article pour le garder ici."
+    : "Aucun article ne correspond à ces filtres.";
   $("mark-all").onclick = () => { markRead(shown); render(); };
   $("mark-all").hidden = !groups.some((g) => !g.read);
 }
 
 $("unread").addEventListener("click", () => { state.unreadOnly = !state.unreadOnly; save(); render(); });
+$("favs").addEventListener("click", () => { state.favOnly = !state.favOnly; save(); render(); });
 $("offtopic").addEventListener("click", () => { state.showOff = !state.showOff; render(); });
 dark.addEventListener("change", () => state.view === "map" && render());
 setupZoom();
 
 async function loadNews() {
-  const r = await fetch("/api/news");
-  state.data = await r.json();
+  state.data = await getJSON("/api/news");
   render();
 }
 
@@ -588,9 +661,15 @@ function setBusy(busy, msg) {
   s.textContent = msg || "";
 }
 
+async function getJSON(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
 async function waitForRefresh() {
   for (;;) {
-    const st = await (await fetch("/api/status")).json();
+    const st = await getJSON("/api/status");
     if (!st.running) {
       setBusy(false, st.error ? `Erreur lors de l'actualisation : ${st.error}` : "");
       await loadNews();
@@ -602,11 +681,35 @@ async function waitForRefresh() {
   }
 }
 
-$("refresh").addEventListener("click", async () => {
+// Une seule actualisation suivie à la fois ; si le serveur ne répond plus, le bouton est rendu et un message s'affiche
+let refreshing = false;
+async function track(job) {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    await job();
+  } catch (exc) {
+    setBusy(false, "Le serveur local ne répond pas : relancez le raccourci « Revue géopolitique ».");
+  } finally {
+    refreshing = false;
+  }
+}
+
+const startRefresh = () => track(async () => {
   setBusy(true);
-  await fetch("/api/refresh", { method: "POST" });
-  waitForRefresh();
+  await getJSON("/api/refresh", { method: "POST" });
+  await waitForRefresh();
 });
+
+$("refresh").addEventListener("click", startRefresh);
+
+// Page restée ouverte : nouvelle récupération quand les données ont plus de AUTO_REFRESH_MIN minutes
+const AUTO_REFRESH_MIN = 60;
+function autoRefresh() {
+  const g = state.data && state.data.generated;
+  if (g && Date.now() / 1000 - g > AUTO_REFRESH_MIN * 60) startRefresh();
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) autoRefresh(); });
 
 let qTimer;
 $("search").addEventListener("input", (e) => {
@@ -614,10 +717,10 @@ $("search").addEventListener("input", (e) => {
   qTimer = setTimeout(() => { state.q = norm(e.target.value.trim()); render(); }, 150);
 });
 
-// Ping régulier : garde le serveur local en vie tant que la page est ouverte
-setInterval(() => fetch("/api/status").catch(() => {}), 10 * 60 * 1000);
+// Ping régulier : garde le serveur local en vie tant que la page est ouverte, et relance la récupération si besoin
+setInterval(() => { fetch("/api/status").catch(() => {}); autoRefresh(); }, 10 * 60 * 1000);
 
-(async () => {
+track(async () => {
   await loadNews();
-  waitForRefresh();
-})();
+  await waitForRefresh();
+});

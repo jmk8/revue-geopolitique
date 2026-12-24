@@ -10,18 +10,23 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import zlib
 from pathlib import Path
 
 import feedparser
 
 from classify import COUNTRIES, THEMES, detect_places, detect_themes, is_offtopic
 from cluster import assign as assign_clusters
-from sources import FEEDS, SOURCES
+from sources import FEEDS, POLITICS_FEEDS, SOURCES
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 NEWS_FILE = DATA / "news.json"
 OG_CACHE_FILE = DATA / "og_cache.json"
+
+# Tous les flux sous une même forme : (nom, url, langue, région, thème, pays).
+# Le pays n'est renseigné que pour la politique intérieure (POLITICS_FEEDS).
+ALL_FEEDS = [f + (None,) for f in FEEDS] + [(n, u, lang, None, t, c) for n, u, lang, t, c in POLITICS_FEEDS]
 
 WINDOW_HOURS = 7 * 24      # la page propose 24 h / 48 h / 7 jours
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
@@ -36,7 +41,13 @@ log = logging.getLogger("revue")
 def http_get(url, timeout=15, limit=None):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "fr,en;q=0.8"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read(limit) if limit else r.read()
+        data = r.read(limit) if limit else r.read()
+        encoding = (r.headers.get("Content-Encoding") or "").lower()
+    # Certains serveurs (ONU) envoient du gzip sans qu'on l'ait demandé ; urllib ne le décompresse pas.
+    # decompressobj accepte un contenu tronqué (lecture limitée à `limit` octets).
+    if encoding == "gzip" or data[:2] == b"\x1f\x8b":
+        data = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(data)
+    return data
 
 
 def is_http(url):
@@ -143,8 +154,7 @@ def fetch_og(url):
 
 # ---------------------------------------------------------------- étapes
 def fetch_feed(feed):
-    name, url, lang, region, theme = feed
-    data = http_get(url, timeout=20)
+    data = http_get(feed[1], timeout=20)
     parsed = feedparser.parse(data)
     if not parsed.entries and parsed.bozo:
         raise ValueError(f"flux illisible ({parsed.bozo_exception})")
@@ -182,6 +192,7 @@ def _keep_previous(items, since, now):
             "image": it.get("image"), "source": it["source"], "lang": it.get("lang", "en"),
             "published": it["published"],
             "_region_hints": set(it.get("feed_regions", [])), "_theme_hints": set(it.get("feed_themes", [])),
+            "_country_hints": set(it.get("feed_countries", [])), "_revue": it.get("revue", True),
         }
         kept += 1
     return kept
@@ -195,11 +206,11 @@ def build(progress=lambda msg: None):
 
     progress("Lecture des flux RSS…")
     with cf.ThreadPoolExecutor(12) as ex:
-        futures = {ex.submit(fetch_feed, f): f for f in FEEDS}
+        futures = {ex.submit(fetch_feed, f): f for f in ALL_FEEDS}
         for fut in cf.as_completed(futures):
             feed = futures[fut]
             try:
-                (name, url, lang, region, theme), entries = fut.result()
+                (name, url, lang, region, theme, country), entries = fut.result()
             except Exception as exc:
                 log.warning("Flux en échec %s : %s", feed[1], exc)
                 errors.append({"source": feed[0], "url": feed[1], "error": str(exc)[:200]})
@@ -230,11 +241,17 @@ def build(progress=lambda msg: None):
                         "published": ts,
                         "_region_hints": set(),
                         "_theme_hints": set(),
+                        "_country_hints": set(),   # politique intérieure : pays du flux
+                        "_revue": False,           # vrai s'il vient d'au moins un flux de la revue géopolitique
                     }
                 if region:
                     it["_region_hints"].add(region)
                 if theme:
                     it["_theme_hints"].add(theme)
+                if country:
+                    it["_country_hints"].add(country)
+                else:
+                    it["_revue"] = True
 
     # Flux qui répondent mais n'ont rien publié dans la fenêtre : probablement cassés ou abandonnés
     silent = [{"source": f["source"], "url": f["url"],
@@ -253,6 +270,8 @@ def build(progress=lambda msg: None):
             keep = items[seen[tkey]]
             keep["_region_hints"] |= it["_region_hints"]
             keep["_theme_hints"] |= it["_theme_hints"]
+            keep["_country_hints"] |= it["_country_hints"]
+            keep["_revue"] = keep["_revue"] or it["_revue"]
             del items[key]
         else:
             seen[tkey] = key
@@ -300,6 +319,7 @@ def build(progress=lambda msg: None):
             it["summary"] = ""
 
         region_hints, theme_hints = sorted(it.pop("_region_hints")), sorted(it.pop("_theme_hints"))
+        country_hints, revue = sorted(it.pop("_country_hints")), it.pop("_revue")
         countries, minor, regions = detect_places(it["title"], it["summary"])
         for r in region_hints:
             if r not in regions:
@@ -314,7 +334,7 @@ def build(progress=lambda msg: None):
         it.update(countries=countries, countries_minor=minor, regions=regions, themes=themes,
                   offtopic=info.get("type", "info") == "info" and not theme_hints and is_offtopic(it["title"], it["summary"], it["lang"], geo_score),
                   source_type=info.get("type", "info"), paywall=bool(info.get("payant")),
-                  feed_regions=region_hints, feed_themes=theme_hints)
+                  feed_regions=region_hints, feed_themes=theme_hints, feed_countries=country_hints, revue=revue)
         out.append(it)
 
     out.sort(key=lambda x: -x["published"])
@@ -323,7 +343,7 @@ def build(progress=lambda msg: None):
     result = {
         "generated": now,
         "window_hours": WINDOW_HOURS,
-        "feeds_total": len(FEEDS),
+        "feeds_total": len(ALL_FEEDS),
         "errors": errors,
         "silent": silent,
         "themes": THEMES,

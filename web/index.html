@@ -21,7 +21,8 @@
     </div>
   </div>
   <nav class="filters" aria-label="Filtres">
-    <div class="row"><span class="row-label">Régions</span><div id="regions" class="chips"></div></div>
+    <div class="row" id="regions-row"><span class="row-label">Régions</span><div id="regions" class="chips"></div></div>
+    <div class="row" id="pol-row" hidden><span class="row-label">Pays</span><div id="pol-countries" class="chips"></div></div>
     <div class="row" id="countries-row" hidden><span class="row-label">Pays</span><div id="countries" class="chips small"></div></div>
     <div class="row"><span class="row-label">Thèmes</span><div id="themes" class="chips"></div></div>
     <div class="row"><span class="row-label">Affichage</span>
@@ -29,6 +30,7 @@
         <div class="seg" id="window" role="group" aria-label="Période"></div>
         <div class="seg" id="sort" role="group" aria-label="Tri"></div>
         <div class="seg" id="types" role="group" aria-label="Type de source"></div>
+        <button type="button" class="chip" id="favs"></button>
         <button type="button" class="chip" id="unread"></button>
         <button type="button" class="chip" id="offtopic"></button>
         <button type="button" class="chip ghost" id="mark-all">Tout marquer comme lu</button>

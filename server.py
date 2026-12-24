@@ -1,15 +1,14 @@
 """Serveur local de la revue + lanceur.
 
 Lancement (raccourci bureau) : pythonw server.py
-  - si le serveur tourne déjà : déclenche un rafraîchissement et ouvre Firefox ;
-  - sinon : démarre le serveur, lance la récupération des flux, ouvre Firefox.
+  - si le serveur tourne déjà : déclenche un rafraîchissement et ouvre la page ;
+  - sinon : démarre le serveur, lance la récupération des flux, ouvre la page.
+La page s'ouvre dans le navigateur par défaut du système.
 Le serveur s'arrête seul après IDLE_HOURS sans aucune requête (page fermée).
 """
 import json
 import logging
-import os
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -101,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
         State.last_activity = time.time()
         if not self._host_ok():
             return self._send(403, {"error": "forbidden"})
-        if self.path == "/api/refresh":
+        if self.path.split("?", 1)[0] == "/api/refresh":
             started = refresh_async()
             return self._send(202, {"started": started})
         self._send(404, {"error": "not found"})
@@ -119,16 +118,7 @@ class ExclusiveServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def open_firefox(url=URL):
-    candidates = [
-        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Mozilla Firefox" / "firefox.exe",
-        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Mozilla Firefox" / "firefox.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Mozilla Firefox" / "firefox.exe",
-    ]
-    for exe in candidates:
-        if exe.is_file():
-            subprocess.Popen([str(exe), url])
-            return
+def open_browser(url=URL):
     webbrowser.open(url)
 
 
@@ -150,12 +140,12 @@ def main():
             urllib.request.urlopen(urllib.request.Request(URL + "api/refresh", data=b"", method="POST"), timeout=5)
         except Exception as exc:
             log.warning("Port %d occupé mais serveur injoignable : %s", PORT, exc)
-        open_firefox()
+        open_browser()
         return
     log.info("Serveur démarré sur %s", URL)
     refresh_async()
     threading.Thread(target=idle_watchdog, args=(server,), daemon=True).start()
-    threading.Timer(0.3, open_firefox).start()
+    threading.Timer(0.3, open_browser).start()
     server.serve_forever()
 
 

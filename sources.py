@@ -6,8 +6,11 @@ Les régions valides : Europe, Moyen-Orient, Afrique, Asie-Pacifique, Amériques
 Les thèmes valides : ceux de classify.THEMES (Diplomatie, Défense, Conflits, Nucléaire, Économie...).
 
 Chaque nom de source doit avoir une entrée dans SOURCES (type et accès).
-Tester une nouvelle adresse avant de l'ajouter : un flux qui ne renvoie rien apparaît
-comme « muet » dans la page (survol du bandeau d'état).
+Tester une nouvelle adresse avant de l'ajouter : tools\test_feeds.py <url> (dates, chapôs,
+articles récents). Un flux qui ne renvoie rien apparaît comme « muet » dans la page
+(survol du bandeau d'état).
+
+Les flux de politique intérieure sont dans POLITICS_FEEDS, plus bas.
 """
 
 FEEDS = [
@@ -78,6 +81,20 @@ FEEDS = [
     ("Naval News", "https://www.navalnews.com/feed/", "en", None, "Défense"),
 ]
 
+# Politique intérieure (vue « Politique » de la page) : nom, URL, langue, thème implicite (ou None), pays.
+# Un article de politique intérieure nomme rarement son pays : il est rattaché au pays du flux.
+# Ces articles n'entrent pas dans la revue géopolitique (vues Liste et Carte).
+# Flux généralistes (Mediapart, Public Sénat) : pas de thème implicite, tous leurs articles sont gardés.
+# Le pays doit être un nom de classify.COUNTRIES.
+POLITICS_FEEDS = [
+    ("Le Monde", "https://www.lemonde.fr/politique/rss_full.xml", "fr", "Politique", "France"),
+    ("Libération", "https://www.liberation.fr/arc/outboundfeeds/rss-all/category/politique/?outputType=xml", "fr", "Politique", "France"),
+    ("Le Figaro", "https://www.lefigaro.fr/rss/figaro_politique.xml", "fr", "Politique", "France"),
+    ("franceinfo", "https://www.francetvinfo.fr/politique.rss", "fr", "Politique", "France"),
+    ("Mediapart", "https://www.mediapart.fr/articles/feed", "fr", None, "France"),
+    ("Public Sénat", "https://www.publicsenat.fr/feed", "fr", None, "France"),
+]
+
 # Type de source : "info" (actualité), "analyse" (revues, think tanks), "officiel", "défense" (presse spécialisée).
 # payant : True si une partie des articles est réservée aux abonnés (à vérifier à l'usage).
 SOURCES = {
@@ -120,4 +137,9 @@ SOURCES = {
     "Breaking Defense": {"type": "défense", "payant": False},
     "War on the Rocks": {"type": "défense", "payant": False},
     "Naval News": {"type": "défense", "payant": False},
+    # politique intérieure
+    "Libération": {"type": "info", "payant": True},
+    "franceinfo": {"type": "info", "payant": False},
+    "Mediapart": {"type": "info", "payant": True},
+    "Public Sénat": {"type": "info", "payant": False},
 }

@@ -285,9 +285,15 @@ THEME_WORDS = {
     },
     "Humanitaire": {
         "fr": "humanitaire*, famine, ~faim, malnutrition, epidemie*, ebola, cholera, mpox, =OMS, refugie*, ~deplace*, camp de refugies, =HCR, =PAM, unicef, croix-rouge, =MSF, "
-              "medecins sans frontieres, seisme*, tremblement de terre, ~inondation*, cyclone*, ouragan*, ~secheresse*, catastrophe naturelle, crise humanitaire",
+              "medecins sans frontieres, seisme*, tremblement de terre, ~inondation*, cyclone*, ouragan*, ~secheresse*, catastrophe naturelle, crise humanitaire, "
+              "coulee de boue, coulees de boue, glissement de terrain, glissements de terrain, pluies torrentielles, pluies diluviennes, "
+              "typhon*, tornade*, tsunami*, eruption volcanique, ~avalanche*, incendie de foret, incendies de foret, feux de foret, ~canicule*, "
+              "catastrophe climatique",
         "en": "humanitarian, ~aid, famine, ~hunger, malnutrition, epidemic*, ~outbreak*, ebola, cholera, mpox, refugee*, displaced, =UNHCR, =WFP, unicef, red cross, red crescent, =MSF, "
-              "doctors without borders, earthquake*, ~flood*, cyclone*, hurricane*, typhoon*, ~drought*, !hunger strike",
+              "doctors without borders, earthquake*, ~flood*, cyclone*, hurricane*, typhoon*, ~drought*, "
+              "landslide*, mudslide*, torrential rain*, tropical storm*, tornado*, tsunami*, volcanic eruption*, ~avalanche*, wildfire*, bushfire*, "
+              "~heatwave*, natural disaster*, "
+              "!hunger strike, !landslide victory, !landslide win, !electoral landslide, !landslide election",
     },
     "Cyber & tech": {
         "fr": "cyber*, piratage, pirate informatique, pirates informatiques, hacker*, rancongiciel*, intelligence artificielle, =IA, semi-conducteur*, puces electroniques, ~puces, "
@@ -302,9 +308,15 @@ THEME_WORDS = {
 OFFTOPIC_WORDS = {
     "fr": "football*, ligue des champions, ligue 1, coupe du monde de football, mondial de football, =PSG, rugby, tennis, cyclisme, formule 1, jeux olympiques, =JO, handball, "
           "~basket*, ~match, ~buteur, ~acteur, ~actrice, comedien*, chanteur, chanteuse, cineaste, realisateur, realisatrice, ~film, ~films, cinema, festival de cannes, cesar, "
-          "oscar*, hollywood, serie televisee, ~album, ~concert*, telerealite, recette*, gastronomie, horoscope",
+          "oscar*, hollywood, serie televisee, ~album, ~concert*, telerealite, recette*, gastronomie, horoscope, "
+          # Noël / Christmas seuls ne comptent pas (« trêve de Noël », « Noël à Bethléem » relèvent de l'actualité) :
+          # seulement des expressions festives
+          "pere noel, repas de noel, menu de noel, cadeaux de noel, decorations de noel, sapin de noel, marche de noel, marches de noel, "
+          "fetes de noel, reveillon*",
     "en": "football*, soccer, premier league, champions league, world cup, rugby, tennis, cricket*, golf, formula one, =F1, olympic*, =NBA, =NFL, ~match, ~actor, ~actress, ~singer, "
-          "~film, ~films, ~movie*, cinema, hollywood, oscar*, box office, ~album, ~concert*, celebrit*, recipe*, fashion week",
+          "~film, ~films, ~movie*, cinema, hollywood, oscar*, box office, ~album, ~concert*, celebrit*, recipe*, fashion week, "
+          "santa claus, christmas dinner, christmas shopping, christmas market*, christmas gift*, white christmas, "
+          "christmas eve bargain*",
 }
 
 

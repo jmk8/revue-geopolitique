@@ -39,7 +39,7 @@ guerre war
 attaque attack
 otage hostage
 manifestation manifestant protest protester
-election elect vote
+election elect vote scrutin
 pret loan
 sanction sanctions
 noel christmas
@@ -61,6 +61,42 @@ ministre minister
 elu elected
 demission resign resigns resigned
 arrestation arrested arrest
+armee army military militaire
+soldat soldier
+frontiere border
+negociation negotiation pourparler
+paix peace
+gouvernement government
+parlement parliament
+tarif tariff douane
+petrole oil crude
+gaz gas
+incendie fire wildfire blaze
+glissement landslide coulee
+tempete storm
+ouragan hurricane
+secheresse drought
+humanitaire humanitarian
+expulsion deportation expulse deported
+juge judge
+tribunal court
+menace threat threaten
+avertit warn
+retrait withdrawal
+pape pope
+assassinat assassination assassine assassinated
+enleve kidnapped abducted enlevement kidnapping
+espion spy espionnage espionage
+navire ship vessel
+petrolier tanker
+blocus blockade
+cyberattaque cyberattack
+epidemie outbreak epidemic
+secours rescue
+disparu missing
+blesse injured wounded
+dette debt
+ble wheat
 """.strip().splitlines():
     words = group.split()
     for w in words:
