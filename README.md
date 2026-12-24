@@ -66,6 +66,10 @@ sont repris du passage précédent (`data/news.json`) ; rien d'autre n'est archi
 - Flux non inclus faute d'adresse fonctionnelle (testé le 23/12/2026) : France 24 Amériques (boucle de redirection), Quai d'Orsay, SEAE, OTAN, Politico Europe, Chatham House, CSIS, Times of Israel, L'Orient-Le Jour, Middle East Eye. Nikkei Asia est exclu : son flux n'a pas de dates.
 - Carte : Vatican, Bahreïn et Singapour sont trop petits pour la carte au 1:110 m ; ils restent dans la liste sous la carte.
 
+## Licence
+
+MIT, voir [`LICENSE`](LICENSE). Les contours de la carte (`web/world.json`) restent sous leur propre licence ISC, reproduite dans le même fichier.
+
 ## Crédits
 
 Contours de la carte : [world-atlas](https://github.com/topojson/world-atlas) (licence ISC, Michael Bostock), d'après Natural Earth (domaine public).
