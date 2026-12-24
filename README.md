@@ -11,7 +11,7 @@ et regroupés quand plusieurs sources traitent du même événement.
 3. Double-cliquer sur **`Installer.bat`**. Si Windows affiche « Windows a protégé votre ordinateur », cliquer sur
    « Informations complémentaires » puis « Exécuter quand même » (le script vient d'un zip téléchargé).
 
-Le script crée l'environnement Python (`.venv`) dans le dossier, y installe `feedparser` (connexion Internet nécessaire),
+Le script crée l'environnement Python (`.venv`) dans le dossier, y installe les dépendances de `requirements.txt` (connexion Internet nécessaire),
 puis crée le raccourci **« Revue géopolitique »** sur le Bureau. Il peut être relancé sans risque ; il faut le relancer
 si l'on déplace le dossier. Désinstaller : supprimer le dossier et le raccourci.
 
