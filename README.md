@@ -11,26 +11,31 @@ et regroupés quand plusieurs sources traitent du même événement.
 3. Double-cliquer sur **`Installer.bat`**. Si Windows affiche « Windows a protégé votre ordinateur », cliquer sur
    « Informations complémentaires » puis « Exécuter quand même » (le script vient d'un zip téléchargé).
 
-Le script crée l'environnement Python (`.venv`) dans le dossier, y installe les dépendances de `requirements.txt` (connexion Internet nécessaire),
-puis crée le raccourci **« Revue géopolitique »** sur le Bureau. Il peut être relancé sans risque ; il faut le relancer
-si l'on déplace le dossier. Désinstaller : supprimer le dossier et le raccourci.
+Le script crée l'environnement Python (`.venv`) dans le dossier, y installe les dépendances de `requirements.txt`
+(connexion Internet nécessaire), puis crée le raccourci **« Revue géopolitique »** sur le Bureau.
+On peut le relancer sans risque, et il faut le relancer si l'on déplace le dossier.
+Pour désinstaller, supprimer le dossier et le raccourci.
 
 ## Utilisation
 
-Double-clic sur **« Revue géopolitique »** sur le bureau :
+Un double-clic sur le raccourci **« Revue géopolitique »** :
 - démarre un petit serveur local (`http://127.0.0.1:8765/`) ;
 - récupère les flux RSS (environ 1 min au premier lancement, le temps de chercher les images manquantes) ;
-- ouvre la page dans Firefox. Le bouton **Actualiser** relance la récupération.
+- ouvre la page dans Firefox, ou dans le navigateur par défaut si Firefox n'est pas installé.
+
+Le bouton **Actualiser** de la page relance la récupération.
 
 Le serveur s'arrête tout seul après 2 h sans activité. Un nouveau clic sur le raccourci le relance, ou rafraîchit les données s'il tourne encore.
 
 Dans la page :
-- **Liste / Carte** : la carte colore chaque pays et y affiche le nombre de sujets (groupes d'articles) dont il est un pays principal ; un clic sur un pays ou sur son nombre filtre la liste. Un trait relie deux pays cités dans un même sujet (pays principaux ou cités en passant), d'autant plus épais que les sujets sont nombreux ; un clic sur le trait affiche ces sujets. Molette pour zoomer, glisser pour se déplacer, boutons + / − / vue d'ensemble. `#carte` à la fin de l'adresse ouvre directement la carte.
+- **Liste / Carte** : sur la carte, chaque pays est coloré et porte le nombre de sujets (groupes d'articles) dont il est un pays principal. Cliquer sur un pays ou sur son nombre filtre la liste en dessous.
+  Un trait relie deux pays cités dans un même sujet, en pays principal ou en passant ; plus il y a de sujets, plus il est épais. Cliquer sur un trait affiche ces sujets.
+  On zoome à la molette ou avec les boutons + / −, on se déplace en glissant, et le bouton ⤢ revient à la vue d'ensemble. `#carte` à la fin de l'adresse ouvre directement la carte.
 - **24 h / 48 h / 7 jours** : période affichée.
 - **Récents / À la une** : « À la une » classe les sujets par nombre de sources qui les couvrent.
 - **Type de source** : actualité, analyse (revues, think tanks), officiel (ONU), défense (presse spécialisée). « € » signale une source en partie payante.
 - **Non lus seulement**, **Tout marquer comme lu** : un sujet devient lu dès qu'on ouvre l'un de ses articles. L'état est gardé dans le navigateur (8 jours).
-- **Hors sujet** : sport, culture, people… détectés par mots-clés, masqués par défaut.
+- **Hors sujet** : sport, culture, people…, repérés par mots-clés et masqués par défaut.
 - Le bandeau signale les flux **en échec** et les flux **muets** (qui répondent mais n'ont rien publié depuis 7 jours) ; le détail s'affiche au survol.
 
 ## Fichiers
@@ -49,8 +54,8 @@ Dans la page :
 
 Tester la récupération seule : `.venv\Scripts\python.exe fetch.py`
 
-Aucune dépendance en plus de `feedparser`. Les articles encore dans la fenêtre de 7 jours mais sortis des flux
-sont repris du passage précédent (`data/news.json`) ; rien d'autre n'est archivé.
+La seule dépendance est `feedparser`. Un article qui a quitté son flux mais date de moins de 7 jours
+est repris du passage précédent (`data/news.json`) ; rien d'autre n'est archivé.
 
 ## Classement
 
@@ -60,7 +65,7 @@ sont repris du passage précédent (`data/news.json`) ; rien d'autre n'est archi
 
 ## Limites connues
 
-- Le classement par mots-clés reste imparfait : ajuster les listes et les leurres dans `classify.py`.
+- Le classement par mots-clés se trompe parfois : on corrige en ajustant les listes et les leurres dans `classify.py`.
 - Le regroupement se fait sur les mots des titres : il rapproche bien les titres d'une même langue, moins bien un titre français et un titre anglais.
 - « Congo » seul est rattaché à la RD Congo.
 - Flux non inclus faute d'adresse fonctionnelle (testé le 23/12/2026) : France 24 Amériques (boucle de redirection), Quai d'Orsay, SEAE, OTAN, Politico Europe, Chatham House, CSIS, Times of Israel, L'Orient-Le Jour, Middle East Eye. Nikkei Asia est exclu : son flux n'a pas de dates.
