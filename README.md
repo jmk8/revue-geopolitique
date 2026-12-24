@@ -4,6 +4,17 @@ Revue de presse locale : relations internationales, diplomatie, défense, confli
 Les articles des 7 derniers jours (affichage 24 h, 48 h ou 7 jours), classés par région et pays, puis par thème,
 et regroupés quand plusieurs sources traitent du même événement.
 
+## Installation (Windows)
+
+1. Installer [Python](https://www.python.org/downloads/) 3.9 ou plus récent, en cochant « Add python.exe to PATH ».
+2. Télécharger le projet : sur GitHub, **Code > Download ZIP**, puis décompresser le dossier où l'on veut le garder.
+3. Double-cliquer sur **`Installer.bat`**. Si Windows affiche « Windows a protégé votre ordinateur », cliquer sur
+   « Informations complémentaires » puis « Exécuter quand même » (le script vient d'un zip téléchargé).
+
+Le script crée l'environnement Python (`.venv`) dans le dossier, y installe `feedparser` (connexion Internet nécessaire),
+puis crée le raccourci **« Revue géopolitique »** sur le Bureau. Il peut être relancé sans risque ; il faut le relancer
+si l'on déplace le dossier. Désinstaller : supprimer le dossier et le raccourci.
+
 ## Utilisation
 
 Double-clic sur **« Revue géopolitique »** sur le bureau :
@@ -31,6 +42,7 @@ Dans la page :
 | `cluster.py` | Regroupement des articles traitant du même événement |
 | `fetch.py` | Récupération, déduplication, images manquantes (og:image), classement → `data/news.json` |
 | `server.py` | Serveur local + lanceur |
+| `Installer.bat`, `install.ps1` | Installation : environnement Python + raccourci sur le Bureau |
 | `web/` | La page (HTML/CSS/JS) ; `world.json` = contours des pays pour la carte |
 | `tools/build_map.py` | Régénère `web/world.json` (inutile sauf changement de la liste des pays) |
 | `logs/revue.log` | Journal (flux en échec ou muets, etc.) |
